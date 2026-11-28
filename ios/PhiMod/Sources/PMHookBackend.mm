@@ -192,6 +192,7 @@ bool bindDoor(Runtime &r,P level,phimod::Options &options,bool interruptionOnly=
  double hp=0,delta[4]={};
  if(slot<0 || !PMDoorBeginExactTrack(group,slot,identifier,&hp,delta))return terminal;
  doorProgress=pc;
+ if(PMDoorPlayingPreview())guard.store(true);
  if(PMDoorPlayingNoPause())pauseLockedDoor=pc;
  if(pmstory::beginExactTrack())endDoorPresentation=pmstory::endTrack;
  auto overrides=options;
@@ -251,6 +252,7 @@ void begin(P p){
  auto jc=r.klass("JudgeControl");r.runtime_class_init(jc);
  phimod::Windows baseline{r.staticValue<float>(jc,"PerfectTimeRange","System.Single"),r.staticValue<float>(jc,"GoodTimeRange","System.Single"),r.staticValue<float>(jc,"BadTimeRange","System.Single")};
   if(!attempt->begin(baseline))throw std::runtime_error("Incomplete hook coverage");
+  if(doorProgress==p && PMDoorPlayingPreview()){attempt->excludeRecords();guard.store(true);}
   if(doorProgress==p){pmchallenge::clearHP(r);pmhp::beginAttempt(attempt->hp());}
   else if(options.hpEnabled){attempt->seedTrackHP(pmchallenge::beginTrack(r,p,options.hpMax));pmhp::beginAttempt(attempt->hp());}
   else pmchallenge::clearHP(r);

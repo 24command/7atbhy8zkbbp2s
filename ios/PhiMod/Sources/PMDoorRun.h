@@ -6,6 +6,9 @@ BOOL PMDoorBeginExactTrack(NSString *group,int slot,NSString *chart,double *hp,d
 BOOL PMDoorActive(void);
 BOOL PMDoorSetPendingNoPause(BOOL value);
 BOOL PMDoorPlayingNoPause(void);
+// Single-song trial; suppresses outcome persistence without altering HP/judgment.
+BOOL PMDoorSetPendingPreview(BOOL value);
+BOOL PMDoorPlayingPreview(void);
 // Checked non-HP launch; consumes a one-shot identity without creating a door run.
 BOOL PMDoorArmReplay(NSString *group,int slot,NSString *chart);
 BOOL PMDoorConsumeReplay(NSString *group,int slot,NSString *chart);

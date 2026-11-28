@@ -235,6 +235,7 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
         if (challenge.difficulty[0])
             row[@"difficulty"] = [NSString stringWithUTF8String:challenge.difficulty];
         row[@"noPause"] = @(challenge.noPause != 0);
+        row[@"preview"] = @(challenge.preview != 0);
         row[@"mapDetail"] = @(challenge.replayCount > 0);
         if (challenge.state == PMOSChallengeClear && challenge.replayCount) {
             NSMutableArray *entries = [NSMutableArray arrayWithCapacity:challenge.replayCount];

@@ -24,5 +24,10 @@ int main(void){
  bad("screen('x');audio{src='a.wav',event='tap'};audio{src='b.wav',event='tap'}");
  bad("screen('x');for i=1,65 do audio{src='a.wav',start=i} end");
  ok("screen('x');for i=1,64 do audio{src='a.wav',start=i} end");assert(p.audioCueCount==64);
+ ok("challenge{id='trial',song=1,tiers={{after=0,hp=9,perfect=0,good=-1,bad=-1,miss=-1}},preview=true,noPause=true};screen('x');hotspot{challenge='trial'}");
+ assert(p.challengeCount==1&&p.challenges[0].preview&&p.challenges[0].noPause&&p.challenges[0].state==PMOSChallengeClosed);
+ bad("challenge{id='trial',song=1,tiers={{after=0,hp=9,perfect=0,good=-1,bad=-1,miss=-1}},preview='yes'}");
+ bad("challenge{id='trial',song=1,tiers={{after=0,hp=9,perfect=0,good=-1,bad=-1,miss=-1}},preview=true,replaySongs={{song=1}}}");
+ bad("challenge{id='trial',song=1,tiers={{after=0,hp=9,perfect=0,good=-1,bad=-1,miss=-1}},preview=true,nextSongs={{song=2}}}");
  puts("OS audio declarations: defaults, timed cues, targets, channels, invalid/conflicting config passed");
 }

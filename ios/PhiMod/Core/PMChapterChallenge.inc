@@ -126,8 +126,11 @@ static int declareChallenge(lua_State *L) {
     challengePresentation(L, c, s->songs);
     challengeCues(L, page, c);
 
-    int clear;
-    readChallengeHistory(L, c->id, &clear, &c->failures);
+    c->preview=fieldBool(L,"preview");
+    if(c->preview && (c->courseCount || c->nextSongCount || c->replayCount))
+        return luaL_error(L,"preview challenge cannot use secretCourse, nextSongs or replaySongs");
+    int clear=0;
+    if(!c->preview)readChallengeHistory(L, c->id, &clear, &c->failures);
     c->state = clear ? PMOSChallengeClear : unlocked ? PMOSChallengeClosed : PMOSChallengeLocked;
     ++page->challengeCount;
     lua_pushstring(L, c->state == PMOSChallengeClear ? "clear" : unlocked ? "closed" : "locked");

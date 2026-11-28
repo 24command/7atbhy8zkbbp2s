@@ -398,7 +398,7 @@ bool armGameplay(NSDictionary *card,const rows::Start &song){
  if([card[@"replaySongs"] count])return PMDoorArmReplay(song.group,song.slot,song.chartID);
  if(!card[@"challengeID"]){PMDoorCancelPending();pmstory::cancelLaunch();return true;}
  if(!PMDoorArm(chapter,card[@"challengeID"],song.group,song.slot,song.chartID,[card[@"hp"] doubleValue],card[@"delta"]))return false;
- if(!PMDoorSetPendingNoPause([card[@"noPause"] boolValue]) || !PMStorySequenceArm(chapter,card[@"nextSongs"])){
+ if(!PMDoorSetPendingPreview([card[@"preview"] boolValue]) || !PMDoorSetPendingNoPause([card[@"noPause"] boolValue]) || !PMStorySequenceArm(chapter,card[@"nextSongs"])){
   PMDoorCancelPending();return false;
  }
  PMStoryCueArm(card[@"cues"]);pmstory::captureLaunch();return true;

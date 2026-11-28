@@ -181,6 +181,8 @@ class Session {
   if(phase_!=Phase::Result)throw std::logic_error("Result completion required before releasing save guard");
   phase_=Phase::Idle;excluded_=false;failed_=false;pending_.clear();
  }
+ // A preview changes persistence only; it must not disable HP or alter judgments.
+ void excludeRecords(){if(phase_!=Phase::Idle)excluded_=true;}
  bool allowRecordWrite() const {return !excluded_&&!failed_;}
  bool shouldApplyGameplay() const {return phase_==Phase::Playing&&coverage_.safe()&&!failed_;}
  Phase phase() const {return phase_;}

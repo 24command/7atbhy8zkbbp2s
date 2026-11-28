@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <thread>
 #include <chrono>
+#include <initializer_list>
 
 #ifndef PMDOOR_RUN_HOST_TEST
 #error Build the door run test and implementation with PMDOOR_RUN_HOST_TEST.
@@ -50,6 +51,19 @@ int main() {
         testRoot = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         double hp = 0, delta[4] = {};
         CHECK(!PMOSCachedChapterFlag(testRoot,1,@"chapter",@"door.gate.clear"));
+        // A full preview win/loss runs HP but never enqueues a persistent result.
+        CHECK(!PMDoorSetPendingPreview(YES));
+        for(BOOL clear : {YES,NO}) {
+            arm();CHECK(PMDoorSetPendingPreview(YES));CHECK(PMDoorSetPendingNoPause(YES));
+            CHECK(PMDoorBeginExactTrack(@"song",2,@"chart-IN",&hp,delta));
+            CHECK(PMDoorPlayingPreview() && PMDoorPlayingNoPause() && hp==10.5 && delta[2]==-2.5);
+            auto before=PMOSAuthorProgressRevision();PMDoorFinish(clear);PMDoorFinish(clear);
+            PMDoorProgressBarrier();CHECK(PMOSAuthorProgressRevision()==before);expectProgress(0,0);
+            CHECK(!PMDoorPlayingPreview());
+        }
+        arm();CHECK(PMDoorSetPendingPreview(YES));PMDoorCancelPending();
+        arm();CHECK(!PMDoorBeginExactTrack(@"song",2,@"other",&hp,delta));CHECK(!PMDoorPlayingPreview());
+
         arm();
         CHECK(!PMDoorBeginExactTrack(@"song", 2, @"chart-AT", &hp, delta));
         CHECK(!PMDoorActive());

@@ -30,7 +30,7 @@ dispatch_queue_t writes(){
 namespace pmstorysequence {
 Handoff<NSDictionary *> handoff;
 BOOL attachToPending(NSString *chapter, NSArray<NSDictionary *> *songs) {
- if (!pending || ![pending[@"chapter"] isEqual:chapter]) return NO;
+ if (!pending || ![pending[@"chapter"] isEqual:chapter] || ([pending[@"preview"] boolValue] && songs.count)) return NO;
  NSMutableDictionary *run = [pending mutableCopy];
  run[@"nextSongs"] = songs;
  pending = [run copy];
@@ -64,6 +64,11 @@ BOOL PMDoorSetPendingNoPause(BOOL value){
  NSMutableDictionary *run=[pending mutableCopy];run[@"noPause"]=@(value);pending=[run copy];return YES;
 }
 BOOL PMDoorPlayingNoPause(){return [playing[@"noPause"] boolValue];}
+BOOL PMDoorSetPendingPreview(BOOL value){
+ if(!pending || (value && [pending[@"nextSongs"] count]))return NO;
+ NSMutableDictionary *run=[pending mutableCopy];run[@"preview"]=@(value);pending=[run copy];return YES;
+}
+BOOL PMDoorPlayingPreview(){return [playing[@"preview"] boolValue];}
 BOOL PMDoorArmReplay(NSString *group,int slot,NSString *chart){
  if(pending||playing||replay||!group.length||!chart.length||slot<0||slot>3)return NO;
  pmstorysequence::handoff.take();replay=@{@"group":[group copy],@"slot":@(slot),@"chart":[chart copy]};return YES;
@@ -79,6 +84,7 @@ void PMDoorCancelPending(){pending=nil;replay=nil;}
 static void enqueueOutcome(NSString *chapter, NSString *door, int tier, BOOL clear);
 void PMDoorFinish(BOOL clear){
  NSDictionary *run=playing;playing=nil;if(!run)return;
+ if([run[@"preview"] boolValue]){pmstorysequence::handoff.take();return;}
  // Only the final clear unlocks the door. A failure on any leg is recorded once.
  if(clear && [run[@"nextSongs"] count]){pmstorysequence::handoff.issue(run);return;}
  enqueueOutcome(run[@"chapter"],run[@"door"],-1,clear);

@@ -116,7 +116,7 @@ typedef struct {
     PMOSChallengeTier tiers[PMOSMaxChallengeTiers]; /* Increasing after, starting at zero. */
     int courseCount, lifeTier; /* 3 visible songs, optional fourth; -1 follows the current chapter-local tier. */
     PMOSChallengeSong course[4];
-    int noPause, replayCount;
+    int noPause, preview, replayCount;
     PMOSChallengeSong replaySongs[PMOSMaxChallengeReplays];
     int cueStart, cueCount;
     int introCount, showDetail, nextSongCount; /* showDetail defaults to 1. Zero starts play after intro. */

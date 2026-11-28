@@ -64,6 +64,8 @@ clang++ -std=c++17 -fobjc-arc -DPMDOOR_RUN_HOST_TEST -framework Foundation -fram
 )
 python3 "$ROOT/tests/test_song_interruption_timeline.py"
 python3 "$ROOT/tests/test_song_interruption_glitch.py"
+clang++ -std=c++17 -O2 "$ROOT/tests/PMPreviewGameplayTest.cpp" -o "$OUT/core"
+"$OUT/core"
 clang++ -std=c++17 -O2 "$ROOT/tests/PMNativeOSAudioTimelineTest.cpp" -o "$OUT/core"
 "$OUT/core"
 clang++ -std=c++17 -fobjc-arc -DPM_NATIVE_OS_AUDIO_HOST_TEST -framework Foundation -framework AVFoundation "$ROOT/tests/PMNativeOSAudioTest.mm" -o "$OUT/core"
