@@ -8,12 +8,22 @@ class EntryScene(unittest.TestCase):
   with tempfile.TemporaryDirectory(prefix='scene-clock-') as out:run_cpp(self,compile_cpp(code,out,'scene'))
  def test_native_map_and_stale_completion(self):
   s=(ROOT/'PhiMod/Sources/PMNativeOSCoordinator.mm').read_text('utf8')
-  self.assertIn('map::displayPage(*game,mapID,spec.toScreen)',s)
+  self.assertIn('map::displayPage(r,mapID,spec.toScreen)',s)
   self.assertIn('generation!=epoch || mapID!=owner || mode!=Mode::map',s)
   self.assertIn('chrome::Face::Map,!entry',s)
   self.assertIn('mapID,true,!enterSceneClock.committing,!entry',s)
   self.assertIn('enterSceneClock.reset();mapRevealed=nil',s)
   self.assertIn('program.entrySceneSeen',s)
+ def test_handoff_does_not_wait_for_storage_completion(self):
+  s=(ROOT/'PhiMod/Sources/PMNativeOSCoordinator.mm').read_text('utf8')
+  body=s.split('void tickEntryScene(',1)[1].split('void tickUnlocks(',1)[0]
+  callback=body.split('[program markEntrySceneSeen:',1)[1].split('}];',1)[0]
+  self.assertNotIn('displayPage(',callback)
+  self.assertNotIn('presentMap(',callback)
+  self.assertIn('if(!saved)',callback)
+  after=body.split('}];',1)[1]
+  self.assertIn('enterSceneClock.complete()',after)
+  self.assertIn('map::displayPage(r,mapID,spec.toScreen)',after)
  def test_progress_only_on_completion_and_first_clear_event(self):
   s=(ROOT/'PhiMod/Sources/PMNativeOSProgram.mm').read_text('utf8')
   block=s.split('- (void)markEntrySceneSeen:',1)[1].split('- (void)markEntryMovieSeen:',1)[0]

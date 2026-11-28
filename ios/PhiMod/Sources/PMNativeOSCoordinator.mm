@@ -192,9 +192,11 @@ void tickEntryScene(Runtime &r){
  [program markEntrySceneSeen:^(BOOL saved){
   if(visit!=token || generation!=epoch || mapID!=owner || mode!=Mode::map)return;
   if(!saved)PMDiagnosticsWrite("Chapter OS entry scene completion could not be saved; retry next visit");
-  enterSceneClock.complete();
-  if(!map::displayPage(*game,mapID,spec.toScreen) || !presentMap(*game))leave(*game,false);
  }];
+ // The completed animation owns this handoff. Its tiny persistent write remains
+ // asynchronous; storage latency must not freeze the final frame/input here.
+ enterSceneClock.complete();
+ if(!map::displayPage(r,mapID,spec.toScreen) || !presentMap(r))leave(r,false);
 }
 void tickUnlocks(Runtime &r){
  double now=CACurrentMediaTime(),elapsed=previousUnlockTick?now-previousUnlockTick:0;
