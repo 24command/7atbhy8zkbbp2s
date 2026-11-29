@@ -50,6 +50,13 @@ class BoundaryTests(unittest.TestCase):
                           'chrome::close(', 'rows::release()'):
             self.assertIn(operation, clear)
 
+    def test_preview_bypasses_persistent_unlock_intro(self):
+        play = definition(COORD, 'bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){')
+        gate='if([card[@"preview"] boolValue]){resume(YES);return started;}'
+        self.assertIn(gate,play)
+        self.assertLess(play.index(gate),play.index('pmunlock::chapterStartIntro'))
+        self.assertIn('else started=scene::play',play)
+
     def test_back_can_cancel_an_uncommitted_entrance(self):
         busy = definition(COORD, 'void dispatchOwned(').split('if(busy){', 1)[1].split('if(mode==Mode::map && map::press', 1)[0]
         self.assertIn('chrome::press(r,b).intent==chrome::Intent::Back', busy)

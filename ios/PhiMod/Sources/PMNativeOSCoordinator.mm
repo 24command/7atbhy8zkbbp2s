@@ -476,6 +476,9 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
   if(!started)finished(false);
  };
  if(black){resume(YES);return started;}
+ // A preview may use the native start animation, but must never consume the
+ // real song's one-time unlock intro/seen record before gameplay guards bind.
+ if([card[@"preview"] boolValue]){resume(YES);return started;}
  bool intro=false;
  if(!cutChecked([&]{intro=pmunlock::chapterStartIntro(r,song.chartID,valid,resume);})){busy=false;audioStarting=false;syncMapAudio(r);return false;}
  if(intro)return true;
