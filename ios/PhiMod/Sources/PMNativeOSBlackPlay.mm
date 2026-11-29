@@ -55,7 +55,7 @@ void finish(const std::shared_ptr<Run>&p,bool routed){
    p->r.put(p->progress,"isPlaying",false);p->r.put(p->progress,"leave",false);
    bool yes=true;p->r.call(p->progress,"Play",{"System.Boolean"},{&yes});});
   if(!released){routed=false;PMDiagnosticsWrite("Black play: gameplay release failed; returning to selector");
-   attempt([&]{p->r.put(p->progress,"levelBreak",true);load(p->r,7);});
+   attempt([&]{p->r.call(p->progress,"LevelBreak",{"System.String"},{p->r.string_new("SongSelector")});load(p->r,7);});
    PMOSShowLoadError(@"谱面启动未能完成，已返回选曲。请导出诊断日志。");
   }else attempt([&]{if(p->r.alive(p->previousBG)&&p->r.get<P>(p->r.mainGame(),"background")!=p->previousBG)
     p->r.stat(p->r.type(engine,"Object"),"Destroy",{"UnityEngine.Object"},{p->previousBG});});
@@ -69,7 +69,7 @@ void fail(const std::shared_ptr<Run>&p,NSString*why){
  if(!p->requested){auto ticket=p->ticket;p->gate.fail();cut::cancel(ticket);finish(p,false);PMOSShowLoadError(why);return;}
  // Never reveal/advance a partially loaded chart on a timeout. Route back under
  // the same opaque cut. Score hooks never see a completed attempt.
- attempt([&]{if(bound(*p))p->r.put(p->progress,"levelBreak",true);});
+ attempt([&]{if(bound(*p))p->r.call(p->progress,"LevelBreak",{"System.String"},{p->r.string_new("SongSelector")});});
  bool accepted=false;attempt([&]{accepted=load(p->r,7);});
  if(!accepted){cut::cancel(p->ticket);finish(p,false);}
  PMOSShowLoadError(why);
@@ -128,6 +128,7 @@ void tick(const std::shared_ptr<Run>&p){
  if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
  if(dt>=0&&dt<1)p->age+=dt;
  if(p->recovering){
+  if(p->age>30){cut::cancel(p->ticket);finish(p,false);PMOSShowLoadError(@"返回选曲超时，已移除黑屏遮罩。请重新进入章节并导出诊断日志。");return;}
   if(!attempt([&]{if(sceneIndex(p->r,activeScene(p->r))==7){cut::cancel(p->ticket);finish(p,false);}}))return;
   return;
  }
