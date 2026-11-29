@@ -116,7 +116,7 @@ class NativeOSRows(unittest.TestCase):
         resolve = ROWS.split('Start resolveStart(', 1)[1].split('bool lookup(', 1)[0]
         for check in ['NSThread.isMainThread', 'batch==current', 'runtime==&r',
                       'applied==current->revision', 'shared.revision==current->revision',
-                      'current->rows.find(key(sid,diff))', 'PMUnlockMediaBusy()']:
+                      'current->rows.find(key(sid,diff,challengeAccess))', 'PMUnlockMediaBusy()']:
             self.assertIn(check, resolve)
         order = ['if(!valid())', 'checkpointOfficialGroupOpen(r,r.managedString(saved.group),official,saved.slot)',
                  'courseMemberOpen(r,saved.group,saved.chart,false)', '|| !valid()',

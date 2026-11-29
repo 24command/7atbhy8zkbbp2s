@@ -42,7 +42,7 @@ class BoundaryTests(unittest.TestCase):
         self.assertNotIn('startSelection(', ready)
         play = definition(COORD, 'bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){')
         self.assertIn('scene::play(', play)
-        self.assertIn('rows::resolveStart(gameRuntime,sid,diff)', play)
+        self.assertIn('rows::resolveStart(gameRuntime,sid,diff,challengeAccess)', play)
         self.assertNotIn('leaveToSongSelector', play)
         self.assertIn('playSelection(r,detail,selected)', definition(COORD,'void dispatchOwned('))
         clear = definition(COORD, 'void clearScene(')

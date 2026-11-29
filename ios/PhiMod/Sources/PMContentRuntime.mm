@@ -943,7 +943,7 @@ bool capturingStartInfo(P song){return song && song==capturingSong;}
 static void applyExactLevelInfo(Runtime&,NSString *group,NSDictionary *chart,P info);
 
 using CheckedCourseMember = BOOL (^)(P, P, int, NSDictionary *, NSString *);
-static BOOL checkedSong(Runtime &r,P selector,NSString *chapter,NSString *installedID,NSString *difficulty,PMChapterDoorArm arm,CheckedCourseMember collect,bool resolveSiblings=false){
+static BOOL checkedSong(Runtime &r,P selector,NSString *chapter,NSString *installedID,NSString *difficulty,PMChapterDoorArm arm,CheckedCourseMember collect,bool resolveSiblings=false,bool challengeAccess=false){
  if(!installedID.length||playing||pendingSong.length||PMUnlockMediaBusy()||!r.alive(selector)||
     r.get<bool>(selector,"exit")||r.get<bool>(selector,"isMoving"))return NO;
  P currentChapter=r.get<P>(selector,"nowChapterInfo");
@@ -1013,7 +1013,11 @@ static BOOL checkedSong(Runtime &r,P selector,NSString *chapter,NSString *instal
   // Checking a course is read-only: do not select rows, rebind the AT slot,
   // paint lock UI, start an intro or mutate any previously collected member.
   if(!authored&&!official)return NO;
-  if(!pmunlock::courseMemberOpen(r,group,authored,!resolveSiblings))return NO;
+  // Lua grants only this exact custom member of this chapter, never a sibling
+  // or an ordinary selector start. Official slot checks above still apply.
+  const bool authorized=challengeAccess&&collect&&resolveSiblings&&authored&&
+      [authored[@"id"] isEqualToString:installedID]&&[authored[@"targetChapter"] isEqualToString:chapter];
+  if(!authorized&&!pmunlock::courseMemberOpen(r,group,authored,!resolveSiblings))return NO;
   return collect(item,song,slot,authored,group);
  }
  r.put(selector,"nowSong",index);r.put(selector,"targetSong",index);

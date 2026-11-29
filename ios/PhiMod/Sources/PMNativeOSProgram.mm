@@ -249,6 +249,7 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
         NSString *sid = order[challenge.song - 1];
         NSMutableDictionary *row = [bySong[sid] mutableCopy];
         row[@"challengeID"] = [NSString stringWithUTF8String:challenge.id];
+        row[@"lockedChallenge"] = @(challenge.state == PMOSChallengeLocked);
         row[@"sid"] = sid;
         if (challenge.courseCount) {
             NSMutableArray *members = [NSMutableArray arrayWithCapacity:challenge.courseCount];

@@ -1,4 +1,5 @@
 #include <memory>
+#include <tuple>
 // Included once after the selector's checkedSong implementation, at global scope.
 namespace pmnativeosrows {
 using pmbridge::P;
@@ -15,9 +16,9 @@ struct Root {
     Root(const Root&)=delete;
     P get()const{return r.gchandle_get_target(handle);}
 };
-using Key=std::pair<std::string,std::string>;
-Key key(NSString *idValue,NSString *difficulty){
-    return {idValue.UTF8String?:"",difficulty.UTF8String?:""};
+using Key=std::tuple<std::string,std::string,bool>;
+Key key(NSString *idValue,NSString *difficulty,bool challengeAccess){
+    return {idValue.UTF8String?:"",difficulty.UTF8String?:"",challengeAccess};
 }
 struct Cover {
     NSData *bytes=nil;
@@ -31,9 +32,10 @@ struct Saved {
     NSString *group;
     NSDictionary *chart;
     int slot;
+    bool challengeAccess;
     std::shared_ptr<Cover> cover;
-    Saved(Runtime &r,P data,Root start,NSString *nativeGroup,NSDictionary *member,int level,std::shared_ptr<Cover> art)
-        :row(r,data),info(std::move(start)),group([nativeGroup copy]),chart(member),slot(level),cover(std::move(art)){}
+    Saved(Runtime &r,P data,Root start,NSString *nativeGroup,NSDictionary *member,int level,std::shared_ptr<Cover> art,bool access)
+        :row(r,data),info(std::move(start)),group([nativeGroup copy]),chart(member),slot(level),challengeAccess(access),cover(std::move(art)){}
 };
 struct Batch {
     Runtime &r;
@@ -103,14 +105,15 @@ Root captureStart(Runtime &r,P original,P song,P detail,int slot,NSString *group
     pmcontent::applyExactLevelInfo(r,group,chart,info.get());
     return info;
 }
-std::unique_ptr<Saved> snapshot(Batch &next,P original,P song,int slot,NSDictionary *chart,NSString *group){
+std::unique_ptr<Saved> snapshot(Batch &next,P original,P song,int slot,NSDictionary *chart,NSString *group,bool challengeAccess){
     auto &r=next.r;NSString *identifier=chart?chart[@"id"]:group;
     if(![identifier isKindOfClass:NSString.class]||!identifier.length)return {};
     auto art=localCover(next,identifier);
     if(chart&&!art)return {};
     // SetPosition culls off-screen covers by clearing SongSelectorItem.visible.
-    // checkedSong has already checked chapter membership and this exact chart's unlock.
-    if(!r.unbox<bool>(r.call(original,"get_Unlocked")))return {};
+    // checkedSong checked membership and either unlock or exact challenge access.
+    // Never change the selector row; only the private row below is unlocked.
+    if(!challengeAccess&&!r.unbox<bool>(r.call(original,"get_Unlocked")))return {};
     // Allocate by whitelist. SongSelectorItem itself has nine Unity scene fields.
     Root row(r,r.object_new(r.klass("SongSelectorItem"))),data(r,r.object_new(r.klass("SongsItem")));
     for(const char *field:{"songsId","songsName","songsTitle","composer","illustrator","songsKey"})r.put(data.get(),field,r.get<P>(song,field));
@@ -166,7 +169,7 @@ std::unique_ptr<Saved> snapshot(Batch &next,P original,P song,int slot,NSDiction
         }
     }
     auto start=captureStart(r,original,song,data.get(),slot,group,chart);
-    return std::make_unique<Saved>(r,row.get(),std::move(start),group,chart,slot,art);
+    return std::make_unique<Saved>(r,row.get(),std::move(start),group,chart,slot,art,challengeAccess);
 }
 } // namespace
 void release(){
@@ -194,12 +197,15 @@ bool prepare(Runtime &r,P selector,NSString *chapter,NSArray<NSDictionary *> *en
                 if(![entry isKindOfClass:NSDictionary.class])continue;
                 NSString *sid=entry[@"songID"],*diff=entry[@"difficulty"];
                 if(![sid isKindOfClass:NSString.class]||!sid.length||(diff&&(![diff isKindOfClass:NSString.class]||!diff.length)))continue;
-                Key k=key(sid,diff);if(staging->rows.count(k))continue;
+                const bool challengeAccess=[entry[@"challengeAccess"] boolValue];
+                Key k=key(sid,diff,challengeAccess);if(staging->rows.count(k))continue;
                 pmcontent::checkedSong(r,selector,chapter,sid,diff,nil,^BOOL(P row,P song,int slot,NSDictionary *chart,NSString *group){
-                    auto saved=snapshot(*staging,row,song,slot,chart,group);
+                    const bool authorized=challengeAccess&&chart&&[chart[@"id"] isEqualToString:sid]&&
+                        [chart[@"targetChapter"] isEqualToString:chapter];
+                    auto saved=snapshot(*staging,row,song,slot,chart,group,authorized);
                     if(!saved)return NO;
                     staging->rows.emplace(k,std::move(saved));return YES;
-                },true);
+                },true,challengeAccess);
             }catch(const std::exception &e){PMDiagnosticsWrite(e.what());}}
             @catch(NSException *e){PMDiagnosticsWrite(e.reason.UTF8String);}
         }}
@@ -208,7 +214,7 @@ bool prepare(Runtime &r,P selector,NSString *chapter,NSArray<NSDictionary *> *en
     }catch(const std::exception &e){PMDiagnosticsWrite(e.what());}}@catch(NSException *e){PMDiagnosticsWrite(e.reason.UTF8String);}
     return false;
 }
-Start resolveStart(Runtime &r,NSString *sid,NSString *diff){
+Start resolveStart(Runtime &r,NSString *sid,NSString *diff,bool challengeAccess){
     if(!NSThread.isMainThread || ![sid isKindOfClass:NSString.class] || !sid.length ||
        (diff && (![diff isKindOfClass:NSString.class] || !diff.length)))return {};
     auto current=batch;
@@ -221,20 +227,21 @@ Start resolveStart(Runtime &r,NSString *sid,NSString *diff){
     };
     @try{try{
         if(!valid())return {};
-        auto found=current->rows.find(key(sid,diff));
+        auto found=current->rows.find(key(sid,diff,challengeAccess));
         if(found==current->rows.end())return {};
         Saved &saved=*found->second;
+        if(saved.challengeAccess&&(!challengeAccess||![saved.chart[@"id"] isEqualToString:sid]))return {};
         NSDictionary *official=current->officialSongs[saved.group];
         if(official && !pmcontent::checkpointOfficialGroupOpen(r,r.managedString(saved.group),official,saved.slot))return {};
-        if(!pmunlock::courseMemberOpen(r,saved.group,saved.chart,false) || !valid())return {};
+        if((!saved.challengeAccess&&!pmunlock::courseMemberOpen(r,saved.group,saved.chart,false)) || !valid())return {};
         return {saved.info.get(),saved.group,saved.slot,saved.chart[@"id"]?:saved.group};
     }catch(const std::exception &e){PMDiagnosticsWrite(e.what());}}@catch(NSException *e){PMDiagnosticsWrite(e.reason.UTF8String);}
     return {};
 }
-bool lookup(NSString *sid,NSString *difficulty,Row &out){
+bool lookup(NSString *sid,NSString *difficulty,Row &out,bool challengeAccess){
     out={};if(!NSThread.isMainThread||!batch||![sid isKindOfClass:NSString.class]||!sid.length||(difficulty&&![difficulty isKindOfClass:NSString.class]))return false;
     @try{try{if(batch->revision!=PMContentStore.shared.revision)return false;
-        auto found=batch->rows.find(key(sid,difficulty));if(found==batch->rows.end())return false;
+        auto found=batch->rows.find(key(sid,difficulty,challengeAccess));if(found==batch->rows.end())return false;
         Saved &saved=*found->second;P art=saved.cover?sprite(batch->r,*saved.cover):nullptr;
         if(batch->revision!=PMContentStore.shared.revision)return false;
         out={saved.row.get(),saved.slot,art};return true;

@@ -97,7 +97,7 @@ void mapTapAccepted(uint64_t owner,int index){
  [program.audio tap:++acceptedAudioTap node:@(node.id) time:audioPageTime];
 }
 void clearScene(Runtime &r,uint64_t closingVisit=visit){resetMapAudio();enterSceneClock.reset();mapRevealed=nil;unlockQueue.clear();previousUnlockTick=0;stopClock(); [actions invalidate]; actions=nil; mountMap=nil; applyCheckpoint=nil; if(detailID)panel::close(r,detailID);detailID=0;if(mapID)map::close(r,mapID);mapID=0;if(closingVisit)chrome::close(r,closingVisit);chromeView={};rows::release();detail=nil;selected=nil;choices=nil;busy=false;}
-NSDictionary *entry(NSDictionary *card){NSString *sid=card[@"sid"]?:card[@"installedID"];if(!sid)return nil;NSMutableDictionary *e=[@{@"songID":sid} mutableCopy];if(card[@"difficulty"])e[@"difficulty"]=card[@"difficulty"];return e;}
+NSDictionary *entry(NSDictionary *card){NSString *sid=card[@"sid"]?:card[@"installedID"];if(!sid)return nil;NSMutableDictionary *e=[@{@"songID":sid} mutableCopy];if(card[@"difficulty"])e[@"difficulty"]=card[@"difficulty"];return [e copy];}
 NSDictionary *songPresentation(NSDictionary *choice,NSDictionary *card){
  NSString *sid=choice[@"songID"]?:card[@"sid"]?:card[@"installedID"];
  return (sid.length?program.visibleBySong[sid][@"presentation"]:nil)?:card[@"presentation"];
@@ -105,6 +105,12 @@ NSDictionary *songPresentation(NSDictionary *choice,NSDictionary *card){
 NSArray *options(NSDictionary *card){
  NSArray *replays=card[@"replaySongs"];NSDictionary *e=entry(card);
  NSArray *all=replays.count?replays:e?@[e]:@[];
+ // Derive permission from this Lua challenge, not from a reused song/card entry.
+ const bool challengeAccess=[card[@"challengeID"] length]&&![card[@"lockedChallenge"] boolValue];
+ NSMutableArray *scoped=[NSMutableArray arrayWithCapacity:all.count];
+ for(NSDictionary *choice in all){NSMutableDictionary *copy=[choice mutableCopy];
+  copy[@"challengeAccess"]=@(challengeAccess);[scoped addObject:[copy copy]];}
+ all=[scoped copy];
  NSDictionary *display=card[@"presentation"]?:songPresentation(e,card);
  if(!display[@"showAT"] || [display[@"showAT"] boolValue])return all;
  NSMutableArray *visible=[NSMutableArray array];
@@ -146,7 +152,7 @@ bool presentMap(Runtime &r){
  return shown;
 }
 void closePanel(Runtime &r){if(detailID)panel::close(r,detailID);detailID=0;detail=nil;choices=nil;selected=nil;if(!presentMap(r))leave(r,false);}
-bool rowFor(NSDictionary *e,rows::Row &out){return e&&rows::lookup(e[@"songID"],e[@"difficulty"],out);}
+bool rowFor(NSDictionary *e,rows::Row &out){return e&&rows::lookup(e[@"songID"],e[@"difficulty"],out,[e[@"challengeAccess"] boolValue]);}
 unsigned allowedSlots(){unsigned mask=0;for(NSDictionary *e in choices){rows::Row row;if(rowFor(e,row)&&row.slot>=0&&row.slot<4)mask|=1u<<row.slot;}return mask;}
 void openPanel(Runtime &r,NSDictionary *card){
  if(!card||mode!=Mode::map)return;
@@ -171,7 +177,7 @@ void showDetail(Runtime &r, NSDictionary *card) {
     auto afterIntro = ^(BOOL completed) {
         if (visit != token || mode != Mode::map) return;
         if (!presentMap(*game) || !completed) return;
-        NSDictionary *e = entry(card);
+        NSDictionary *e = options(card).firstObject;
         // Keep the complete challenge descriptor until the exact chart starts.
         if (![card[@"showDetail"] boolValue] && e && playSelection(*game,card,e)) return;
         openPanel(*game,card);
@@ -438,7 +444,8 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
   return started;
  }
  NSString *sid=choice[@"songID"], *diff=choice[@"difficulty"], *launchChapter=[chapter copy];
- auto song=rows::resolveStart(r,sid,diff);
+ const bool challengeAccess=[choice[@"challengeAccess"] boolValue];
+ auto song=rows::resolveStart(r,sid,diff,challengeAccess);
  if(!song.info){PMDiagnosticsWrite("Chapter OS: selected chart is unavailable at Start");return false;}
  const uint64_t token=visit,epoch=generation;
  const Mode source=mode;Runtime *rt=&r;
@@ -460,7 +467,7 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
    if(!completed || !valid())return;
    auto arm=^bool(Runtime &gameRuntime,P info){
     if(!valid())return false;
-    auto exact=rows::resolveStart(gameRuntime,sid,diff);
+    auto exact=rows::resolveStart(gameRuntime,sid,diff,challengeAccess);
     if(!exact.info || exact.info!=info)return false;
     armed=armGameplay(card,exact);
     if(armed && !PMArmSongInterruption(program.visibleBySong[exact.chartID][@"interruption"],exact.chartID,exact.slot)){
