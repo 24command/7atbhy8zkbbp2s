@@ -356,7 +356,7 @@ void arrived(Runtime &r,uint64_t token,scene::Route route,P root){
  previousUnlockTick=CACurrentMediaTime();
  clockSource=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_main_queue());
  dispatch_source_set_timer(clockSource,DISPATCH_TIME_NOW,NSEC_PER_SEC/30,NSEC_PER_MSEC*3);
- dispatch_source_set_event_handler(clockSource,^{if(visit!=token)return;tickEntryScene(*game);tickUnlocks(*game);if(mode==Mode::map)map::tick(*game,mapID);if(mode==Mode::detail&&detailID)panel::tick(*game,detailID);syncMapAudio(*game);});dispatch_resume(clockSource);
+ dispatch_source_set_event_handler(clockSource,^{if(visit!=token)return;tickEntryScene(*game);tickUnlocks(*game);if(mode==Mode::map)map::tick(*game,mapID);if(mode==Mode::detail&&detailID&&!panel::tick(*game,detailID))closePanel(*game);syncMapAudio(*game);});dispatch_resume(clockSource);
  };
  if(cutTicket){mapRevealed=[revealed copy];pollPreparedMap(game,token,epoch,cutTicket);}
  else {
@@ -720,7 +720,11 @@ void dispatchOwned(Runtime &r,P b){
  case chrome::Intent::Back:if(mode==Mode::detail)closePanel(r);else leave(r,true);break;
  case chrome::Intent::List:if(mode==Mode::map && !gated)beginManualCut(r,Mode::mapCut);break;
  case chrome::Intent::Start:if(detail&&selected)playSelection(r,detail,selected);break;
- case chrome::Intent::Slot:for(NSDictionary *e in choices){rows::Row row;if(rowFor(e,row)&&row.slot==action.slot&&panel::update(r,detailID,row.row,row.slot,row.cover,songPresentation(e,detail))){selected=e;chrome::present(r,visit,chrome::Face::Detail,true,allowedSlots());break;}}break;
+ case chrome::Intent::Slot:for(NSDictionary *e in choices){rows::Row row;if(rowFor(e,row)&&row.slot==action.slot){
+  if(panel::update(r,detailID,row.row,row.slot,row.cover,songPresentation(e,detail))){selected=e;chrome::present(r,visit,chrome::Face::Detail,true,allowedSlots());}
+  else closePanel(r);
+  break;
+ }}break;
  default:break;
  }
 }

@@ -47,16 +47,20 @@ void finish(const std::shared_ptr<Run>&p,bool routed){
  if(!owns(p))return;
  p->closed=true;PMMetalShadersSetPreloadHold(false);auto done=p->done;p->done=nil;
  if(p->clock){dispatch_source_cancel(p->clock);p->clock=nil;}
- if(routed&&bound(*p)){
+ bool stillBound=false;if(routed)attempt([&]{stillBound=bound(*p);});
+ if(routed&&stillBound){
   bool released=attempt([&]{restoreAnim(*p);p->r.put(p->judge,"stopJudge",p->judgeStopped);
    // No original Progress.Update ran while held. Preserve its fresh offset and
    // scheduling fields; native Play(true) restarts the ordinary countdown once.
    p->r.put(p->progress,"isPlaying",false);p->r.put(p->progress,"leave",false);
-   bool yes=true;p->r.call(p->progress,"Play",{"System.Boolean"},{&yes});
-   if(p->r.alive(p->previousBG)&&p->r.get<P>(p->r.mainGame(),"background")!=p->previousBG)
+   bool yes=true;p->r.call(p->progress,"Play",{"System.Boolean"},{&yes});});
+  if(!released){routed=false;PMDiagnosticsWrite("Black play: gameplay release failed; returning to selector");
+   attempt([&]{p->r.put(p->progress,"levelBreak",true);load(p->r,7);});
+   PMOSShowLoadError(@"谱面启动未能完成，已返回选曲。请导出诊断日志。");
+  }else attempt([&]{if(p->r.alive(p->previousBG)&&p->r.get<P>(p->r.mainGame(),"background")!=p->previousBG)
     p->r.stat(p->r.type(engine,"Object"),"Destroy",{"UnityEngine.Object"},{p->previousBG});});
-  if(!released)PMDiagnosticsWrite("Black play: release failed; native scene remains available");
  }else if(!p->requested){attempt([&]{auto g=p->r.mainGame();p->r.put(g,"levelStartInfo",p->previousInfo);p->r.put(g,"background",p->previousBG);if(p->r.alive(p->previousBG))flag(p->r,p->previousBG,"SetActive",p->previousBGActive);});}
+ if(routed&&!stillBound)routed=false;
  current.reset();if(done)done(routed);
 }
 void fail(const std::shared_ptr<Run>&p,NSString*why){
