@@ -26,6 +26,7 @@ void diagf(const char *, const char *) { assert(false); }
 void PMDoorAbandon() {}
 void PMDoorCancelPending() {}
 void PMDoorFinish(bool) {}
+bool PMDoorFinishTerminal(){return true;}
 bool PMUnlockMediaBusy() { return false; }
 #include "../PhiMod/Sources/PMDoorGameplay.inc"
 pmstory::Timeline timeline;
