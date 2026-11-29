@@ -207,6 +207,8 @@ int main(){
 #include <initializer_list>
 #include <stdexcept>
 using P=void*;
+#define nil nullptr
+namespace pmcontent {int clears=0;void setGameplayPresentations(P value){assert(!value);++clears;}}
 struct Runtime {
  int active=17,ownerScene=17,index=6;
  const char* path="Assets/Phigros2/ChapterSelector/ChapterSelector.unity";
@@ -239,7 +241,7 @@ int main(){
  Runtime r;
  auto retained=[&]{assert(!navigation.wantsOS("kld",false,false,false));};
  navigation.presentedList("kld",true,true,true);
- chapterReady(r,&r,true);retained();assert(!r.queries); // accepted hidden story/checkpoint route
+ chapterReady(r,&r,true);retained();assert(!r.queries && !pmcontent::clears); // accepted hidden story/checkpoint route
  chapterReady(r,nullptr,false);retained();
  r.ownerScene=18;chapterReady(r,&r,false);retained(); // stale/additive owner
  r.ownerScene=17;
@@ -247,7 +249,7 @@ int main(){
  r.index=6;r.path="Assets/Fake/ChapterSelector.unity";chapterReady(r,&r,false);retained();
  r.path="Assets/Phigros2/ChapterSelector/ChapterSelector.unity";
  r.fail=true;chapterReady(r,&r,false);retained();
- r.fail=false;chapterReady(r,&r,false);assert(navigation.wantsOS("kld",false,false,false));
+ r.fail=false;int previousClears=pmcontent::clears;chapterReady(r,&r,false);assert(navigation.wantsOS("kld",false,false,false));assert(pmcontent::clears==previousClears+1);
  // A rejected automatic story route leaves the real menu: next visit uses home.
  navigation.presentedOS("kld");chapterReady(r,&r,true);
  assert(navigation.wantsOS("kld",true,false,false));

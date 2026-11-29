@@ -80,7 +80,7 @@ class BoundaryTests(unittest.TestCase):
         content = (SRC / 'PMContentRuntime.mm').read_text('utf-8-sig')
         begin = definition(content, 'static void beginChapterOS(')
         self.assertIn('abortSelectorEntry(r)', begin.split('if(![key hasPrefix:', 1)[1].split('return;', 1)[0])
-        self.assertIn('else pmnativecoordinator::abortSelectorEntry(r);', begin.split('hasChapterScript:', 1)[1])
+        self.assertIn('else {setGameplayPresentations(nil);pmnativecoordinator::abortSelectorEntry(r);}', begin.split('hasChapterScript:', 1)[1])
 
     def test_dispatch_and_scene_lifetime(self):
         # Compile the production entry points with simulated Unity calls. No Apple SDK required.
@@ -123,7 +123,9 @@ void cancelRouteCut(){cutTicket=0;}
 namespace transition {void rememberReveal(Runtime&){} }
 int entries=0;
 
-struct PMNativeOSProgram {bool listFirst=false,listSwitchHidden=false;int selectedLifeTier=0;} lua;
+int gameplayPlansMarker;
+namespace pmcontent {P plans=nullptr;void setGameplayPresentations(P value){plans=value;}}
+struct PMNativeOSProgram {bool listFirst=false,listSwitchHidden=false;int selectedLifeTier=0;P bySong=&gameplayPlansMarker;} lua;
 using NSString=int;
 struct NSError {struct {const char *UTF8String;} localizedDescription;};
 using PMNativeOSLoadCompletion=std::function<void(PMNativeOSProgram*,NSError*)>;
@@ -192,7 +194,7 @@ template<class F>bool cutChecked(F f){try{f();return true;}catch(...){return fal
             '[chapter isEqual:key]': '(chapter==key)', '[bridge.chapter isEqual:key]': '(bridge.chapter==key)',
             '[key copy]': 'key', 'key.UTF8String': '"pm_test"', '^bool{': '[=](){', '^{': '[=](){', '^(':'[=](',
             'p.listSwitchHidden': 'p->listSwitchHidden', 'p.listFirst': 'p->listFirst',
-            'p.selectedLifeTier': 'p->selectedLifeTier', 'err.localizedDescription': 'err->localizedDescription',
+            'p.bySong': 'p->bySong', 'p.selectedLifeTier': 'p->selectedLifeTier', 'err.localizedDescription': 'err->localizedDescription',
             '[PMNativeOSProgram loadChapter:key completion:loaded]': 'loadChapter(key,loaded)',
             '[PMNativeOSProgram loadChapter:key completion:': 'loadChapter(key,', '}];': '});',
         }.items():
@@ -251,9 +253,9 @@ int main(){
     // Exercise actual ready() with the C9 archive's home and switch settings.
     mode=Mode::idle;r.mouse=17;NSString key=1;
     selectorLoaded(r,17,&key);assert(bridge.cover && loads==1);
-    ready(r,button,&key);assert(!binds && loads==1 && bridge.cover); // join running preload
+    ready(r,button,&key);assert(!binds && loads==1 && bridge.cover && !pmcontent::plans); // join running preload
     finishWorker(nil);assert(loads==2 && !binds && !bridge.cover); // one live retry
-    finishWorker(&lua);assert(visible && binds==1 && requestedEntry==generation);
+    finishWorker(&lua);assert(visible && binds==1 && requestedEntry==generation && pmcontent::plans==lua.bySong);
     resetEntryBridge(r);selectorLoaded(r,17,&key);finishWorker(&lua); // preload wins
     assert(bridge.cover && bridge.program==&lua);
     timeout();assert(!bridge.cover);
