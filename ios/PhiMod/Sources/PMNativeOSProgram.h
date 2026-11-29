@@ -44,6 +44,8 @@ typedef void (^PMNativeOSClickCompletion)(BOOL success, const PMOSAction *action
 + (void)loadChapter:(NSString *)chapter completion:(PMNativeOSLoadCompletion)completion;
 - (NSDictionary<NSString *,NSString *> *)unlockFieldsForSong:(NSInteger)song;
 - (void)markUnlockSeen:(NSInteger)index completion:(void (^)(BOOL))completion;
+// Only after the matching gameplay return has actually revealed the map.
+- (void)acknowledgePreviewOutcome;
 - (void)markEntrySceneSeen:(void (^)(BOOL))completion;
 - (void)markEntryMovieSeen:(void (^)(BOOL))completion;
 - (void)clickNode:(NSInteger)index completion:(PMNativeOSClickCompletion)completion;

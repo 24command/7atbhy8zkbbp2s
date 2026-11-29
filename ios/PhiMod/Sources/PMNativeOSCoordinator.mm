@@ -328,6 +328,9 @@ void arrived(Runtime &r,uint64_t token,scene::Route route,P root){
    r.call(mask,"set_color",{"UnityEngine.Color"},{transparent});
   }
  }catch(const std::exception &e){PMDiagnosticsWrite(e.what());}
+ if(navigation.expectsPreviewReturn(chapter.UTF8String?:"")){
+  [program acknowledgePreviewOutcome];navigation.previewReturnShown(chapter.UTF8String?:"");
+ }
  PMDiagnosticsWrite("Chapter OS: map ready");
  applyCheckpoint=^BOOL(NSDictionary *record){
      if (visit!=token || generation!=epoch || mode!=Mode::map || ![record[@"chapter"] isEqual:chapter] ||
@@ -434,7 +437,7 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
   if(!started)busy=false;else {audioStarting=true;syncMapAudio(r);}
   return started;
  }
- NSString *sid=choice[@"songID"], *diff=choice[@"difficulty"];
+ NSString *sid=choice[@"songID"], *diff=choice[@"difficulty"], *launchChapter=[chapter copy];
  auto song=rows::resolveStart(r,sid,diff);
  if(!song.info){PMDiagnosticsWrite("Chapter OS: selected chart is unavailable at Start");return false;}
  const uint64_t token=visit,epoch=generation;
@@ -449,6 +452,7 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
  auto resume=^(BOOL completed){
   if(!sameFace())return;
   auto finished=^(bool routed){
+   if(routed && [card[@"preview"] boolValue])navigation.expectPreviewReturn(launchChapter.UTF8String?:"");
    if(!routed && armed){PMDoorCancelPending();pmstory::cancelLaunch();PMCancelSongInterruptionLaunch();armed=false;}
    if(!routed && sameFace()){busy=false;audioStarting=false;syncMapAudio(*rt);}
   };
@@ -507,11 +511,13 @@ void chapterReady(Runtime &r,P owner,bool automaticallyRouted){
      pmcontent::setGameplayPresentations(nil);
      NSString *path=r.string(r.stat(type,"GetPathInternal",{"System.Int32"},{&handle}));
      navigation.chapterReady(index,path.UTF8String?:"",true,automaticallyRouted);
+     if(!strcmp(path.UTF8String?:"","Assets/Phigros2/ChapterSelector/ChapterSelector.unity"))PMDoorDiscardPreviewOutcome();
  });
 }
 void selectorLoaded(Runtime &r,int handle,NSString *key){
  transition::rememberReveal(r);
  if(!handle || bridge.handle==handle || handle==handoffScene || transitioning() || mode==Mode::map || mode==Mode::detail)return;
+ if(!navigation.expectsPreviewReturn(key.UTF8String?:""))PMDoorDiscardPreviewOutcome();
  resetEntryBridge(r);
  bridge.runtime=&r;
  bridge.handle=handle;
@@ -552,6 +558,7 @@ void ready(Runtime &r,P owner,NSString *key){
                     bridge.revision==PMContentStore.shared.revision;
  if(bridge.handle && !matches)resetEntryBridge(r);
  if(returning)releaseEntryCover(r);
+ if(!navigation.expectsPreviewReturn(key.UTF8String?:""))PMDoorDiscardPreviewOutcome();
  pmcontent::setGameplayPresentations(nil);
  selector=owner;game=&r;chapter=[key copy];
  navigation.chapter(key.UTF8String?:"");

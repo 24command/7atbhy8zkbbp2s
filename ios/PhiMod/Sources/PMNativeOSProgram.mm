@@ -22,16 +22,29 @@
 #include <exception>
 #include <utility>
 
+// A preview outcome is an immutable in-memory snapshot, never author progress.
+// Keep this context alive with the VM, including speculative worker loads.
+@interface PMOSProgramProgress : NSObject
+@property(nonatomic,strong) PMOSAuthorProgress *store;
+@property(nonatomic,copy) NSDictionary<NSString *,NSNumber *> *preview;
+@end
+@implementation PMOSProgramProgress
+@end
 static int readStoryFlag(void *context, const char *key, int *value) {
-    PMOSAuthorProgress *progress = (__bridge PMOSAuthorProgress *)context;
-    return [progress readKey:[NSString stringWithUTF8String:key] value:value];
+    PMOSProgramProgress *progress = (__bridge PMOSProgramProgress *)context;
+    NSString *name=[NSString stringWithUTF8String:key];
+    if([name hasPrefix:@"test:"]){*value=[progress.preview[name] intValue];return 1;}
+    return [progress.store readKey:name value:value];
 }
 static int commitStoryFlags(void *context, const PMOSProgressChange *changes, size_t count) {
-    PMOSAuthorProgress *progress = (__bridge PMOSAuthorProgress *)context;
+    PMOSProgramProgress *progress = (__bridge PMOSProgramProgress *)context;
     NSMutableDictionary *values = [NSMutableDictionary dictionaryWithCapacity:count];
-    for (size_t i = 0; i < count; ++i)
-        values[[NSString stringWithUTF8String:changes[i].key]] = @(changes[i].value);
-    return [progress commitValues:values];
+    for (size_t i = 0; i < count; ++i) {
+        NSString *key=[NSString stringWithUTF8String:changes[i].key];
+        if([key hasPrefix:@"test:"])return 0; // Defense in depth: VM keys forbid colon.
+        values[key] = @(changes[i].value);
+    }
+    return [progress.store commitValues:values];
 }
 
 // Older VM pages predate the explicit native chapter declaration.
@@ -47,6 +60,8 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
 
 @implementation PMNativeOSProgram {
     PMOSAuthorProgress *_progress;
+    PMOSProgramProgress *_progressContext;
+    NSDictionary *_previewOutcome;
     PMOSSession *_session;
     std::unique_ptr<const PMOSPage> _plan;
     BOOL _entrySceneFinished;
@@ -101,7 +116,12 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
         return fail(@"Chapter progress unavailable");
     _events = dispatch_queue_create("PhiMod.ChapterOS.events", DISPATCH_QUEUE_SERIAL);
     auto plan = std::make_unique<PMOSPage>();
-    PMOSProgress callbacks = {(__bridge void *)_progress, readStoryFlag, commitStoryFlags};
+    _previewOutcome=PMDoorPreviewOutcomeSnapshot(chapter);
+    _progressContext=[PMOSProgramProgress new];_progressContext.store=_progress;
+    if(_previewOutcome){NSString *door=_previewOutcome[@"door"];
+        _progressContext.preview=@{[NSString stringWithFormat:@"test:%@:done",door]:@1,
+                                   [NSString stringWithFormat:@"test:%@:clear",door]:_previewOutcome[@"clear"]};}
+    PMOSProgress callbacks = {(__bridge void *)_progressContext, readStoryFlag, commitStoryFlags};
     _session = PMOSStartWithProgress((const char *)source.bytes, source.length, (int)order.count, plan.get(),
                                      callbacks);
     if (!_session)
@@ -160,7 +180,7 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
         NSMutableDictionary *config=[@{@"song":@(spec.song), @"difficulty":difficulty ?: @"", @"at":@(spec.at), @"delay":@(spec.delay),
             @"src":[NSString stringWithUTF8String:spec.src], @"title":[NSString stringWithUTF8String:spec.title],
             @"message":[NSString stringWithUTF8String:spec.message], @"button":[NSString stringWithUTF8String:spec.button],
-            @"action":@"quit"} mutableCopy];
+            @"action":@"quit", @"completeChallenge":@(spec.completeChallenge!=0)} mutableCopy];
         if(spec.staged) {
             config[@"effectDuration"]=@(spec.effectDuration);config[@"blackDuration"]=@(spec.blackDuration);
             config[@"blueDuration"]=@(spec.blueDuration);config[@"audioVolume"]=@(spec.audioVolume);config[@"audioTail"]=@(spec.audioTail!=0);
@@ -467,9 +487,13 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
         dispatch_async(dispatch_get_main_queue(), ^{completion(ok);});
     });
 }
+- (void)acknowledgePreviewOutcome {
+    if(_previewOutcome){PMDoorAckPreviewOutcome(_previewOutcome[@"token"]);_previewOutcome=nil;}
+}
 - (BOOL)entrySceneSeen { return _entrySceneFinished || (_plan && _plan->enterScene.seen); }
 - (void)markEntrySceneSeen:(void (^)(BOOL))completion {
     if(!_plan->enterScene.declared){completion(NO);return;}
+    if(!_plan->enterScene.once){_entrySceneFinished=YES;completion(YES);return;}
     NSString *key=@(_plan->enterScene.key);
     dispatch_async(_events, ^{
         BOOL ok=[self->_progress commitValues:@{key:@1}];
@@ -501,7 +525,7 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
     // Each queued click retains self through its VM call. Keep the borrowed
     // progress context alive until the serial queue has closed Lua as well.
     PMOSSession *session = _session;
-    PMOSAuthorProgress *progress = _progress;
+    PMOSProgramProgress *progress = _progressContext;
     if (session)
         dispatch_async(_events, ^{
           PMOSStop(session);

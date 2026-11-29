@@ -28,6 +28,10 @@ struct Harness {
     std::vector<std::string> events;
     void arm(const std::string& chart = "OS/chart", int slot = 3, double at = 159, double delay = 2) {
         assert(owner.arm(std::make_shared<Image>(alive), chart, slot, at, delay));
+        assert(owner.pendingPayload(chart,slot));
+        assert(!owner.pendingPayload(chart,slot+1));
+        assert(!owner.pendingPayload(chart+"-foreign",slot));
+        assert(owner.pending()); // Peeking does not consume the one-shot launch.
     }
     bool begin(const std::string& chart = "OS/chart", int slot = 3) {
         attached = false;

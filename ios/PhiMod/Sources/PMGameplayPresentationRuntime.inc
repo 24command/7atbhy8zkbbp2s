@@ -50,7 +50,16 @@ void beginGameplayPresentation(Runtime&r){
 }
 } // namespace
 
-void endGameplayPresentation(Runtime&r) noexcept {clearGameplayPresentation(r);}
+bool allowsGameplayStoryboardHud(int code) noexcept {
+ return pmnativegameplay::allowsStoryboardHud(code,gameplayTextSlots[0].text,gameplayTextSlots[1].text);
+}
+
+void endGameplayPresentation(Runtime&r) noexcept {
+ clearGameplayPresentation(r);
+ // The owned-level destroy hook reaches here even if feature cleanup fails.
+ // Retire wrappers/clip ancestors too, before a Retry can reuse native nodes.
+ try{clearHud(r);}catch(const std::exception&e){log([NSString stringWithFormat:@"Gameplay HUD cleanup: %s",e.what()]);}
+}
 
 void setGameplayPresentations(NSDictionary *rows){
  NSMutableDictionary *plans=[NSMutableDictionary dictionary];
@@ -70,8 +79,8 @@ void gameplayPresentationFrame(Runtime&r) noexcept {
  for(size_t i=0;i<2;++i){auto &slot=gameplayTextSlots[i];
   if(!slot.text.ownsText()||slot.failed)continue;
   try{
-   // Bind below LevelUICont, not LevelControl's intro labels. attachUI reparents
-   // these same GameObjects; their Text handles remain valid under the wrapper.
+   // Bind the original LevelUICont nodes, not LevelControl's intro labels.
+   // Owned fields never enter storyboard HUD registration/binding/update.
    bool stale=false;for(uint32_t handle:slot.labels)if(!r.alive(target(r,handle)))stale=true;
    if(stale)releaseGameplayText(r,slot);
    if(slot.labels.empty()){
@@ -104,8 +113,9 @@ void gameplayPresentationFrame(Runtime&r) noexcept {
      PMOSMojibake(value,pmnativedetail::presentation::originalByteCounts[i]):value;
    }
    if(!slot.display)continue;
-   // Reassert only content, including between scramble redraws. Do not change
-   // active/alpha/transform/material/font/score: other storyboard/shader effects survive.
+   // Render the configured mode on the native node (also between redraws).
+   // Storyboard exclusion happens before HUD loading/applying, NOT here.
+   // Do not mutate geometry/materials or disable unrelated visual effects.
    for(uint32_t handle:slot.labels){P label=target(r,handle);
     if(r.alive(label)&&![r.string(r.call(label,"get_text")) isEqual:slot.display])
      r.call(label,"set_text",{"System.String"},{r.managedString(slot.display)});

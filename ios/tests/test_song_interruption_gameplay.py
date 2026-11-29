@@ -62,7 +62,7 @@ class NativeSongInterruption(unittest.TestCase):
             for command, timeout in [(command, 120), ([str(output)], 20)]:
                 result = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True, errors='replace', timeout=timeout)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn('39 native gameplay groups passed', result.stdout)
+            self.assertIn('43 native gameplay groups passed', result.stdout)
             print(result.stdout.strip())
 
     def test_existing_hooks_hold_before_original_or_practice(self):

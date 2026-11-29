@@ -1111,6 +1111,7 @@ namespace pmcontent {
 #include "PMGameplayPresentationRuntime.inc"
 void levelBegin(Runtime&r){
  clearGameplayPresentation(r); // Retire prior handles even if native launch preparation fails.
+ clearHud(r); // Remove prior-attempt wrappers before reading the next plan.
  // Native Retry also enters here for levels that never qualify for door binding.
  PMStorySequenceDiscardHandoff();
  difficultyLabeledID=nil;playing=true;levelID=gameplayChartID(r);lastCustom=levelID.length>0;if(chapterSelectorRoot){r.gchandle_free(chapterSelectorRoot);chapterSelectorRoot=0;}selectorLoadingEnd(r,true);beginGameplayPresentation(r);}
@@ -1186,7 +1187,7 @@ static void applyExactLevelInfo(Runtime &r,NSString *id,NSDictionary *custom,P i
 void ensureVisualChart(Runtime&r){NSString*actual=gameplayChartID(r);if(actual&&[actual isEqualToString:levelID]&&currentChart)return;levelID=actual;lastCustom=actual.length>0;currentChart=nil;if(!actual)return;NSString*path=[[PMContentStore.shared asset:levelID]stringByAppendingPathComponent:@"chart.json"];NSData*d=[NSData dataWithContentsOfFile:path];currentChart=d?[NSJSONSerialization JSONObjectWithData:d options:0 error:nil]:nil;if(!currentChart)throw std::runtime_error("Custom visual chart missing");resourceSubdir=@"";for(NSDictionary*s in [PMContentStore.shared snapshot][@"songs"])if([s[@"id"]isEqualToString:levelID])resourceSubdir=s[@"resourceRoot"] ?: @"";}
 void beforeChart(Runtime&r,P level){beforeInformation(r,level);}
 void afterChart(Runtime&r,P level){
- for(auto &slot:gameplayTextSlots)releaseGameplayText(r,slot);
+ for(auto &slot:gameplayTextSlots){releaseGameplayText(r,slot);slot.failed=false;}
  clearHud(r);
  if(!currentChart&&!gameplayTextSlots[0].text.ownsText()&&!gameplayTextSlots[1].text.ownsText())return;
  hudLevel=r.gchandle_new(level,false);if(!currentChart)return;
@@ -1200,7 +1201,10 @@ void afterChart(Runtime&r,P level){
   NSString*attachment=[decor[@"attachUI"]isKindOfClass:NSString.class]?[decor[@"attachUI"]lowercaseString]:@"";
   if([@[@"pause",@"combonumber",@"combo",@"score",@"bar",@"name",@"level"]containsObject:attachment]){
    uiControlLines.insert((int)i);
-   int code=(int)[@[@"pause",@"combonumber",@"combo",@"score",@"bar",@"name",@"level"]indexOfObject:attachment]+1;hudLines[code]=(int)i;
+   int code=(int)[@[@"pause",@"combonumber",@"combo",@"score",@"bar",@"name",@"level"]indexOfObject:attachment]+1;
+   // Keep the control line/notes/parent indices, but do not load this HUD
+   // modification at all when the corresponding native field is OS-owned.
+   if(allowsGameplayStoryboardHud(code))hudLines[code]=(int)i;
    log([NSString stringWithFormat:@"Content UI control line excluded from chart rendering: line=%lu attachUI=%@",(unsigned long)i,attachment]);
   }
   // Keep every native line and its index: invisible lines can still be parents
@@ -1559,7 +1563,8 @@ void recoverSourceNotes(Runtime&r,P manager){
 }
 
 void visuals(Runtime&r,P progress){
- // Last text writer even when attachUI branches continue/return or visual work fails.
+ // Native mode rendering survives early returns; storyboard modifications are
+ // independently rejected before HUD registration/binding/track evaluation.
  struct GameplayTextTail{Runtime&r;~GameplayTextTail(){gameplayPresentationFrame(r);}} gameplayTextTail{r};
  difficultyGameplayLabel(r,progress);
  storyFrameCamera=nullptr;storyFrameWidth=0;

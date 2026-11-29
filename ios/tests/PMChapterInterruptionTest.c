@@ -245,8 +245,15 @@ static void stagedMedia(void) {
     rejectsEdit("d.effectDuration=4;d.effectAudioSrc='a.exe'", "local audio basename");
 }
 
+static void terminalCompletion(void) {
+    accepts(BASE "songInterruption(d)");assert(!page.songInterruptions[0].completeChallenge);
+    accepts(BASE "d.completeChallenge=true;songInterruption(d)");assert(page.songInterruptions[0].completeChallenge);
+    accepts(BASE "d.completeChallenge=false;songInterruption(d)");assert(!page.songInterruptions[0].completeChallenge);
+    rejectsEdit("d.completeChallenge=1", "completeChallenge expects boolean");
+    rejectsEdit("d.completeChallenge='true'", "completeChallenge expects boolean");
+}
 int main(void) {
-    stagedMedia(); schemaAndOwnership(); requiredAndTypes(); utf8AndBasenames(); stringBounds();
+    stagedMedia(); schemaAndOwnership(); terminalCompletion(); requiredAndTypes(); utf8AndBasenames(); stringBounds();
     duplicatesAndLimit(); callbacksAndLegacy();
     puts("chapter song interruption VM tests passed");
     return 0;

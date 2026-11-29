@@ -100,6 +100,16 @@ static void schemaAndOnceRouting(void) {
     assert(page.enterScene.duration > 0);
 }
 
+static void previewScene(void) {
+    Store store = {0}; store.scene = 1;
+    accepts(BASE "d.once=false;onEnterScene(d);" SCREENS, &store);
+    assert(!page.enterScene.once && !page.enterScene.seen && page.enterScene.initialScreen == 1);
+    assert(!store.sceneReads && !store.commits);
+    accepts(BASE "d.once=true;onEnterScene(d);" SCREENS, &store);
+    assert(page.enterScene.once && page.enterScene.seen && store.sceneReads == 1);
+    rejectsEdit("d.once=1", "once must be boolean");
+}
+
 static void schemaErrors(void) {
     const char *required[] = {"key", "screen", "to", "duration"};
     char edit[256];
@@ -131,7 +141,7 @@ static void schemaErrors(void) {
     }
     rejectsEdit("d.extra=1", "unknown onEnterScene field");
     rejectsEdit("d.onComplete=function() end", "unknown onEnterScene field");
-    rejectsEdit("d.once=false", "unknown onEnterScene field");
+    rejectsEdit("d.once='false'", "once must be boolean");
     rejectsEdit("d.seen=true", "unknown onEnterScene field");
     rejectsEdit("d[1]=1", "field name must be a string");
     rejectsEdit("d[false]=1", "field name must be a string");
@@ -243,7 +253,7 @@ static void callbacksAndLegacy(void) {
 }
 
 int main(void) {
-    schemaAndOnceRouting(); schemaErrors(); keyAndScreenBounds();
+    schemaAndOnceRouting(); schemaErrors(); previewScene(); keyAndScreenBounds();
     transitionAndMovieConflicts(); callbacksAndLegacy();
     puts("chapter on-enter scene VM tests passed");
     return 0;

@@ -58,6 +58,9 @@ static int declareSongInterruption(lua_State *L) {
             if(!strcmp(field,"effectDuration"))value.effectDuration=seconds;
             else if(!strcmp(field,"blackDuration"))value.blackDuration=seconds;
             else {value.blueDuration=seconds;hasBlue=1;}
+        } else if (!strcmp(field,"completeChallenge")) {
+            if(!lua_isboolean(L,-1))return luaL_error(L,"songInterruption completeChallenge expects boolean");
+            value.completeChallenge=lua_toboolean(L,-1);
         } else if (!strcmp(field,"audioTail")) {
             if(!lua_isboolean(L,-1))return luaL_error(L,"songInterruption audioTail expects boolean");
             value.audioTail=lua_toboolean(L,-1);hasAudioConfig=1;

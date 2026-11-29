@@ -60,6 +60,23 @@ int main() {
             auto before=PMOSAuthorProgressRevision();PMDoorFinish(clear);PMDoorFinish(clear);
             PMDoorProgressBarrier();CHECK(PMOSAuthorProgressRevision()==before);expectProgress(0,0);
             CHECK(!PMDoorPlayingPreview());
+            CHECK(!PMDoorPreviewOutcomeSnapshot(@"foreign"));
+            NSDictionary *outcome=PMDoorPreviewOutcomeSnapshot(@"chapter");
+            // Both ordinary clear and HP fail have consumed playing before scene
+            // teardown. Repeated direct cleanup cannot erase the return event.
+            PMDoorAbandon();PMDoorAbandon();
+            CHECK([PMDoorPreviewOutcomeSnapshot(@"chapter") isEqual:outcome]);
+            CHECK(PMOSAuthorProgressRevision()==before);
+            CHECK([outcome[@"chapter"] isEqual:@"chapter"] && [outcome[@"door"] isEqual:@"gate"]);
+            CHECK([outcome[@"clear"] boolValue]==clear);
+            // Worker preloads do not consume; only the matching arrived ack does.
+            std::thread([&]{ @autoreleasepool {
+                CHECK([PMDoorPreviewOutcomeSnapshot(@"chapter") isEqual:outcome]);
+                CHECK(!PMDoorAckPreviewOutcome(@0));
+            }}).join();
+            CHECK(PMDoorAckPreviewOutcome(outcome[@"token"]));
+            CHECK(!PMDoorAckPreviewOutcome(outcome[@"token"]));
+            CHECK(!PMDoorPreviewOutcomeSnapshot(@"chapter"));
         }
         arm();CHECK(PMDoorSetPendingPreview(YES));PMDoorCancelPending();
         arm();CHECK(!PMDoorBeginExactTrack(@"song",2,@"other",&hp,delta));CHECK(!PMDoorPlayingPreview());
@@ -112,6 +129,58 @@ int main() {
         CHECK(PMDoorBeginExactTrack(@"song",2,@"chart-IN",&hp,delta)&&PMDoorPlayingNoPause());
         PMDoorAbandon();CHECK(!PMDoorPlayingNoPause());
 
+        // Verified terminal completion has no ordinary levelOver/result callback.
+        for(BOOL preview : {YES,NO}) {
+            NSString *door=preview?@"vortexPreview":@"vortexTrial";
+            CHECK(PMDoorArm(@"chapter",door,@"song2",2,@"vortex-IN",20,@[@0,@0,@0,@(-1)]));
+            CHECK(PMDoorSetPendingPreview(preview));
+            CHECK(!PMDoorSetPendingTerminal(@"foreign",2));
+            CHECK(!PMDoorSetPendingTerminal(@"vortex-IN",3));
+            CHECK(PMDoorSetPendingTerminal(@"vortex-IN",2));
+            CHECK(PMDoorBeginExactTrack(@"song2",2,@"vortex-IN",&hp,delta));
+            auto revision=PMOSAuthorProgressRevision();
+            CHECK(PMDoorFinishTerminal());CHECK(!PMDoorFinishTerminal());
+            CHECK(PMOSAuthorProgressRevision()==revision+(preview?0:1)); // Barrier is internal.
+            std::thread([&]{ @autoreleasepool {
+                auto store=[[PMOSAuthorProgress alloc]initWithRoot:testRoot chapter:@"chapter"];
+                NSDictionary *v=[store snapshotValues];
+                CHECK(!v[@"door.vortexPreview.clear"]&&!v[@"door.vortexPreview.new"]&&!v[@"door.vortexPreview.fail"]);
+                if(!preview)CHECK([v[@"door.vortexTrial.clear"] intValue]==1 && [v[@"door.vortexTrial.new"] intValue]==1);
+            }}).join();
+            if(preview)CHECK([PMDoorPreviewOutcomeSnapshot(@"chapter")[@"clear"] boolValue]);
+            else CHECK(!PMDoorPreviewOutcomeSnapshot(@"chapter"));
+        }
+        // Missing native binding cannot route an opted-in terminal through a
+        // normal audio-end finish. Neither real progress nor preview event changes.
+        for(BOOL preview : {YES,NO}) {
+            CHECK(PMDoorArm(@"chapter",@"brokenTerminal",@"song2",2,@"vortex-IN",20,@[@0,@0,@0,@(-1)]));
+            CHECK(PMDoorSetPendingPreview(preview));CHECK(PMDoorSetPendingTerminal(@"vortex-IN",2));
+            CHECK(PMDoorBeginExactTrack(@"song2",2,@"vortex-IN",&hp,delta));
+            auto revision=PMOSAuthorProgressRevision();PMDoorFinish(YES);PMDoorProgressBarrier();
+            CHECK(PMOSAuthorProgressRevision()==revision && !PMDoorPreviewOutcomeSnapshot(@"chapter"));
+        }
+        begin();CHECK(!PMDoorFinishTerminal());PMDoorAbandon(); // Default-false cannot call terminal writer.
+        // A pure-black preview clear/fail event is ephemeral, retired on ordinary
+        // reentry (explicit discard), abandonment or the next accepted launch.
+        for(BOOL clear : {YES,NO}) {
+            CHECK(PMDoorArm(@"chapter",@"pandoraPreview",@"black",2,@"black-IN",20,@[@0,@0,@0,@(-1)]));
+            CHECK(PMDoorSetPendingPreview(YES));
+            CHECK(PMDoorBeginExactTrack(@"black",2,@"black-IN",&hp,delta));
+            auto revision=PMOSAuthorProgressRevision();PMDoorFinish(clear);PMDoorProgressBarrier();
+            CHECK(PMOSAuthorProgressRevision()==revision);
+            PMDoorDiscardPreviewOutcome();CHECK(!PMDoorPreviewOutcomeSnapshot(@"chapter"));
+        }
+        // Late ack from a preloaded return cannot erase a newer outcome.
+        NSNumber *oldToken=nil;
+        for(int i=0;i<2;++i){
+            arm();CHECK(PMDoorSetPendingPreview(YES));
+            CHECK(PMDoorBeginExactTrack(@"song",2,@"chart-IN",&hp,delta));
+            CHECK(!PMDoorPreviewOutcomeSnapshot(@"chapter"));PMDoorFinish(YES);
+            NSDictionary *snapshot=PMDoorPreviewOutcomeSnapshot(@"chapter");
+            if(oldToken){CHECK(!PMDoorAckPreviewOutcome(oldToken));CHECK(PMDoorPreviewOutcomeSnapshot(@"chapter"));}
+            oldToken=snapshot[@"token"];
+        }
+        begin();PMDoorAbandon();CHECK(!PMDoorPreviewOutcomeSnapshot(@"chapter"));
         // Enqueue distinct failed replays back to back, then drain once before reading.
         constexpr int replays = 8;
         for (int i = 0; i < replays; ++i) {

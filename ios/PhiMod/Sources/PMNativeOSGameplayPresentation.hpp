@@ -17,4 +17,13 @@ struct Text {
         return animation.render(now);
     }
 };
+// attachUI protocol codes. Ownership is per native HUD field, never per chart,
+// text value, shader or event type. Call BEFORE registering/binding/evaluating
+// any storyboard modification (text, transform, alpha, color, visibility).
+inline constexpr int titleHudCode=6, difficultyHudCode=7;
+inline bool allowsStoryboardHud(int code,const Text &title,const Text &difficulty) noexcept {
+    if(code==titleHudCode)return !title.ownsText();
+    if(code==difficultyHudCode)return !difficulty.ownsText();
+    return true; // All unrelated HUD continues through the original path.
+}
 } // namespace pmnativegameplay

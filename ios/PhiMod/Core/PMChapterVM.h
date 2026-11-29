@@ -103,6 +103,7 @@ typedef struct {
     double effectDuration, blackDuration, blueDuration, audioVolume;
     double effectAudioDelay, blackAudioDelay, blueAudioDelay;
     int audioTail;
+    int completeChallenge; /* Opt-in: verified terminal presentation completes the bound trial. */
     char effectAudioSrc[256], blackAudioSrc[256], blueAudioSrc[256];
     char src[256], title[256], message[1024], button[256];
     PMOSSongInterruptionAction action; /* Required explicit Lua action='quit'. */
@@ -209,6 +210,7 @@ typedef struct {
     int sourceScreen, toScreen, initialScreen; /* Resolved zero-based indices; -1 when absent. */
     double duration; /* Required finite seconds in (0,600]. */
     int seen; /* Load-time progress snapshot; any nonzero value means complete. */
+    int once; /* Default true. False is a per-visit scene with no save reads/writes. */
 } PMOSEnterScene;
 /* Entry transitions are immutable declarations, not runtime Lua callbacks.
    Lua loops/functions may generate ordinary frame/image declarations up front.

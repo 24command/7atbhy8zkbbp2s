@@ -52,6 +52,7 @@ void clearHud(Runtime&r){
  hudBindings.clear();for(auto&entry:hudClips){P go=target(r,entry.second.root);try{if(r.alive(go))r.stat(r.type("UnityEngine","Object"),"Destroy",{"UnityEngine.Object"},{go});}catch(...){}r.gchandle_free(entry.second.root);}hudClips.clear();hudLines.clear();hudErrors.clear();if(hudLevel)r.gchandle_free(hudLevel);hudLevel=0;
 }
 void bindHud(Runtime&r,HudBinding&h,int code){
+ if(code<1||code>7||!allowsGameplayStoryboardHud(code))return;
  P level=target(r,hudLevel);if(!r.alive(level))return;
  const char*fields[]={"pause","combo","comboText","score","progressBar","songsName","songsLevel"};
  P ui=r.get<P>(level,"levelUICont"),element=ui?r.get<P>(ui,fields[code-1]):nullptr;if(!r.alive(element))return;
@@ -77,7 +78,9 @@ void bindHud(Runtime&r,HudBinding&h,int code){
  }catch(...){releaseHudBinding(r,h);throw;}
 }
 void updateHud(Runtime&r,int code,P line,NSDictionary*source,float now){
- if(code<1||code>7)return;
+ // Defense in depth: no map insertion, node discovery, wrapper, event/cache
+ // loading or display mutation for an owned field, even via a direct caller.
+ if(code<1||code>7||!allowsGameplayStoryboardHud(code))return;
  auto&h=hudBindings[code];if(!h.wrapper)bindHud(r,h,code);if(!h.wrapper)return;
  P element=target(r,h.element),parent=target(r,h.parent);if(!r.alive(element)||!r.alive(parent))return;
  NSDictionary*d=source[@"pmDecor"];

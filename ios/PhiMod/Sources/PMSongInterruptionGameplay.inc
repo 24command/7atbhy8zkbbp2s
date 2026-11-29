@@ -22,9 +22,10 @@ template<class Host> class Gameplay {
  typename Host::Snapshot saved{};
  uint64_t generation=0;
  bool bound=false,frozen=false,recovering=false,triggering=false,quitClaimed=false;
+ bool completionClaimed=false;
  bool reportedRecovery=false,reportedDue=false,reportedFailure=false;
  void discard(){
-  ++generation;bound=false;frozen=false;recovering=false;triggering=false;quitClaimed=false;
+  ++generation;completionClaimed=false;bound=false;frozen=false;recovering=false;triggering=false;quitClaimed=false;
   reportedRecovery=reportedDue=reportedFailure=false;host.release(owner);owner={};saved={};
  }
  void failure(const char *stage,const char *message){
@@ -72,8 +73,13 @@ template<class Host> class Gameplay {
    return held;
   }catch(const std::exception &e){failure("freeze",e.what());return false;}
  }
+ void complete(uint64_t ticket){
+  if(!owns(ticket)||!frozen||recovering||completionClaimed||quitClaimed||!host.live(owner))return;
+  completionClaimed=true;
+  host.complete(owner);
+ }
  void close(uint64_t ticket){
-  if(!owns(ticket)||!frozen||recovering||quitClaimed||!host.live(owner))return;
+  if(!owns(ticket)||!frozen||recovering||!completionClaimed||quitClaimed||!host.live(owner))return;
   quitClaimed=true; // This callback is supplied ONLY to the UI's sole user action.
   host.quit();
  }
@@ -84,6 +90,7 @@ public:
  bool validHost(){return bound&&host.live(owner);}
  void invalidated(){
   if(!bound)return;
+  host.cancelOutcome(owner); // Presentation/freeze failure cannot later clear via ordinary result.
   recovering=true;
   (void)restore();
  }
@@ -126,7 +133,7 @@ public:
   if(!host.eligible(owner))return false;
   triggering=true;
   bool attached=false;
-  try{attached=host.trigger([this,ticket]{return freeze(ticket);},[this,ticket]{close(ticket);});}
+  try{attached=host.trigger([this,ticket]{return freeze(ticket);},[this,ticket]{complete(ticket);},[this,ticket]{close(ticket);});}
   catch(const std::exception &e){failure("present",e.what());}
   if(!owns(ticket))return false; // End/invalidation/replacement may have reentered.
   triggering=false;
@@ -181,6 +188,7 @@ struct NativeHost {
   if(!o.roots[which])throw std::runtime_error("Interruption GC root unavailable");
  }
  void acquire(Owner&o,P level,P pc){
+  if(doorProgress==pc && PMSongInterruptionCompletesChallenge())terminalDoorProgress=pc;
   keep(o,Level,level);keep(o,Progress,pc);o.scene=levelScene(level);
   if(!live(o)){event("bind failure",o);throw std::runtime_error("Interruption level/scene mismatch");}
  }
@@ -288,14 +296,29 @@ struct NativeHost {
   });
  }
  bool pending(){return PMSongInterruptionPending();}
- bool begin(NSString*identifier,int slot){return PMBeginSongInterruption(identifier,slot);}
+ bool begin(NSString*identifier,int slot){
+  // bindDoor already resolved this exact chart/slot for the current Progress.
+  // Reserve the terminal requirement BEFORE Begin/acquire can fail; no normal
+  // audio-end fallback may turn a broken opt-in presentation into a clear.
+  if(doorProgress && PMSongInterruptionLaunchCompletesChallenge(identifier,slot))terminalDoorProgress=doorProgress;
+  return PMBeginSongInterruption(identifier,slot);
+ }
  void end(){PMEndSongInterruption();}
  bool due(double value){return PMSongInterruptionDue(value);}
  bool blocking(){return PMSongInterruptionBlocking();}
- bool trigger(std::function<bool()>freeze,std::function<void()>quit){
-  return PMTriggerSongInterruption(^BOOL{return freeze();},^{quit();});
+ bool trigger(std::function<bool()>freeze,std::function<void()>completed,std::function<void()>quit){
+  return PMTriggerSongInterruptionWithCompletion(^BOOL{return freeze();},^{completed();},^{quit();});
  }
- void protect(){guard.store(true);}
+ void protect(){
+  guard.store(true);
+  if(attempt)attempt->excludeRecords(); // Survives rollback, destruction and result callbacks.
+ }
+ void cancelOutcome(const Owner&o){if(terminalDoorProgress && terminalDoorProgress==object(o,Progress))abandonBoundDoor();}
+ void complete(const Owner&o){
+  P pc=object(o,Progress);
+  const bool ownAttempt=!broken && attempt && progressRoot && R().gchandle_get_target(progressRoot)==pc;
+  settleDoorTerminal(pc,ownAttempt?attempt.get():nullptr,levelOverStarted || pmsecretcourse::active());
+ }
  void quit(){
   // ONLY the UI's validated user action reaches here. No timer, teardown,
   // invalidation or test process invokes this exit fallback.

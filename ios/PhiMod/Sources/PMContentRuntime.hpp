@@ -38,6 +38,9 @@ void difficultyGameplayLabel(pmbridge::Runtime&,void*progress);
 // Main-thread immutable per-chart plans. Survive selector unload for Retry/nextSongs;
 // replaced on chapter entry, revision-gated at levelBegin, no song-record mutation.
 void setGameplayPresentations(NSDictionary *rows);
+// Pre-load/pre-apply gate for attachUI HUD codes (name=6, level=7).
+// Reads the existing attempt snapshot only; normal and other HUD pass through.
+bool allowsGameplayStoryboardHud(int code) noexcept;
 void gameplayPresentationFrame(pmbridge::Runtime&) noexcept;
 // Owned LevelControl teardown, independently of feature cleanup failures.
 void endGameplayPresentation(pmbridge::Runtime&) noexcept;

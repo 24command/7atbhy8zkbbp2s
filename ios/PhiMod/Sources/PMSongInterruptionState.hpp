@@ -67,6 +67,9 @@ public:
         return true;
     }
     bool pending() const { return pending_.has_value(); }
+    Payload pendingPayload(const std::string& chart, int slot) const {
+        return pending_ && pending_->chart == chart && pending_->slot == slot ? pending_->payload : Payload{};
+    }
     void cancelLaunch() { pending_.reset(); }
     bool begin(const std::string& chart, int slot) {
         // Capture BEFORE ending the old song: end() intentionally clears both.

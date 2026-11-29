@@ -289,6 +289,7 @@ static int evaluate(lua_State *L) {
     lua_setglobal(L, "challenge");
     lua_pushcfunction(L, challengeProgress);
     lua_setglobal(L, "challengeProgress");
+    lua_pushcfunction(L, previewOutcome); lua_setglobal(L, "previewOutcome");
     lua_pushcfunction(L,listSwitchAfter); lua_setglobal(L,"listSwitchAfter");
     lua_pushcfunction(L, declareUnlockAnimation); lua_setglobal(L, "unlockAnimation");
     registerLayout(L);

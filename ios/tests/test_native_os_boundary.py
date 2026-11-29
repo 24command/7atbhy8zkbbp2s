@@ -113,6 +113,7 @@ struct Runtime {
 } runtime, other;
 int sceneHandle(Runtime&,P value){return *static_cast<int*>(value);}
 void PMDiagnosticsWrite(const char*){}
+void PMDoorDiscardPreviewOutcome(){}
 Runtime *game=&runtime;
 int handoffScene=0, actions=0, closes=0, releases=0, ownedButton, retailButton;
 P selector=nullptr, program=nullptr, chapter=nullptr;

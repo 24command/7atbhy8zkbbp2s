@@ -8,6 +8,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) double at;
 @property(nonatomic, readonly) double delay;
 @property(nonatomic, readonly) BOOL staged;
+// Optional explicit opt-in, default NO. Never turns an unbound story into a challenge.
+@property(nonatomic, readonly) BOOL completeChallenge;
 @property(nonatomic, readonly) double effectDuration;
 @property(nonatomic, readonly) double blackDuration;
 @property(nonatomic, readonly) double blueDuration;
@@ -105,5 +107,16 @@ FOUNDATION_EXPORT BOOL PMSongInterruptionDue(double songTime);
 // waits for an active scene. quit is valid once, on user action only.
 FOUNDATION_EXPORT BOOL PMTriggerSongInterruption(
     BOOL (^freeze)(void), void (^quit)(void));
+// completed fires once after the entire timeline and confirmed alert presentation,
+// before quit. It is NOT an invalidation/teardown callback. Keep it synchronous:
+// the caller must drain its own outcome writer before returning. Legacy users
+// above have no completion handler and retain presentation-only behavior.
+FOUNDATION_EXPORT BOOL PMTriggerSongInterruptionWithCompletion(
+    BOOL (^freeze)(void), void (^completed)(void), void (^quit)(void));
+// Exact pending identity query: let the door reject normal-result fallback even
+// if binding/presentation setup subsequently fails. Does not consume the launch.
+FOUNDATION_EXPORT BOOL PMSongInterruptionLaunchCompletesChallenge(NSString *chartID, int slot);
+// Main-thread query of the accepted playing payload, never a pending/new config.
+FOUNDATION_EXPORT BOOL PMSongInterruptionCompletesChallenge(void);
 FOUNDATION_EXPORT BOOL PMSongInterruptionBlocking(void);
 NS_ASSUME_NONNULL_END

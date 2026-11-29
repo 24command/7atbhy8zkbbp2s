@@ -1,5 +1,6 @@
 // Unity owns these objects for the scene lifetime. Use them only for identity.
 P doorProgress=nullptr, lostDoorProgress=nullptr;
+P terminalDoorProgress=nullptr; // Exact interruption owner; ordinary result is not its completion.
 // Scene ownership outlives the score binding, including the HP failure fade.
 P pauseLockedDoor=nullptr;
 bool watchingDoorLaunch=false;
@@ -25,6 +26,7 @@ void clearDoorPresentation(){
  end();
 }
 void releaseDoorBinding(){
+ terminalDoorProgress=nullptr;
  doorProgress=nullptr;
  clearDoorPresentation();
 }
@@ -52,9 +54,26 @@ void observeDoorLoss(P pc,const phimod::Session &session,bool accepted,float bef
  }catch(const std::exception &e){diagf("Door HP outcome unavailable: %s",e.what());abandonBoundDoor();}
 }
 
+// Called only by the full-timeline, validated terminal-dialog event, never by
+// freeze, timeout, teardown or the quit button. Frozen canLevelOver/isPlaying
+// are intentionally false; do not manufacture native levelOver to get a clear.
+void settleDoorTerminal(P pc,const phimod::Session *session,bool ending){
+ if(!doorProgress || pc!=doorProgress || pc!=terminalDoorProgress)return;
+ try{
+  auto &r=R();P info=r.get<P>(pc,"levelInformation");
+  const bool clear=session && doorPlayEligible(session->options()) && session->options().hpEnabled &&
+   session->phase()==phimod::Phase::Playing && !session->trackLost() && session->hp()>0 && !ending &&
+   info && r.get<bool>(info,"chartLoaded") && !r.get<bool>(info,"levelOver") &&
+   !r.get<bool>(pc,"levelBreak") && !r.get<bool>(pc,"_inChallengeMode");
+  if(!clear){abandonBoundDoor();return;}
+  releaseDoorBinding();
+  if(!PMDoorFinishTerminal())PMDoorAbandon();
+ }catch(const std::exception &e){diagf("Door terminal unavailable: %s",e.what());abandonBoundDoor();}
+}
+
 void settleDoorEnd(P pc,const phimod::Session *session,bool ending){
  if(!doorProgress || pc!=doorProgress)return;
- if(!session){abandonBoundDoor();return;}
+ if(!session || pc==terminalDoorProgress){abandonBoundDoor();return;}
  try{
   auto &r=R();P info=r.get<P>(pc,"levelInformation");
   const bool loaded=info && r.get<bool>(info,"chartLoaded");

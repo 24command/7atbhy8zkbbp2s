@@ -30,10 +30,10 @@ struct FakeHost {
  pmsonginterruption::Owner<std::shared_ptr<int>> uiState;
  int activeScene=7,levelProgress=11;
  bool checkNativeOwner=false;
- int beginCalls=0;
+ int beginCalls=0,completions=0,outcomeCancels=0;
  std::vector<std::string> events,errors;
  std::function<bool()> configuredGuard,playingGuard,freezeCallback;
- std::function<void()> configuredInvalidation,playingInvalidation,quitCallback;
+ std::function<void()> configuredInvalidation,playingInvalidation,quitCallback,completedCallback;
  std::vector<std::string> calls;
  void arm(std::string id="installed-OS",int slot=3){assert(uiState.arm(std::make_shared<int>(1),id,slot,159,2));}
  void cancel(){uiState.cancelLaunch();}
@@ -78,14 +78,16 @@ struct FakeHost {
   calls.push_back("restore flags");state=s;
  }
  bool blocking(){if(uiBlocking&&(!playingGuard||!playingGuard()))invalidate();return uiBlocking;}
- bool trigger(std::function<bool()>freeze,std::function<void()>quit){
+ bool trigger(std::function<bool()>freeze,std::function<void()>completed,std::function<void()>quit){
   ++triggers;if(denyTrigger)return false;
   auto ticket=uiState.requestTrigger();if(!ticket)return false;
-  freezeCallback=freeze;quitCallback=quit;
+  freezeCallback=freeze;quitCallback=quit;completedCallback=completed;
   if(!uiState.frozen(ticket,freeze())){invalidate();return false;}
   if(failPresentation){invalidate();return false;}
   uiBlocking=true;return true;
  }
+ void complete(const Owner&){++completions;}
+ void cancelOutcome(const Owner&){++outcomeCancels;}
  void quit(){++quits;}
  void event(const char*stage,const Owner&){events.emplace_back(stage);}
  void error(const char*stage,const char*message){errors.push_back(std::string(stage)+": "+message);}
@@ -150,7 +152,7 @@ int main(){int groups=0;
   assert(r.frame(Entry::Progress,21));assert(r.h.quits==0&&r.h.pauses==2);++groups;}
  {Run r;r.bind();assert(r.frame());r.h.currentLevel=2;assert(!r.frame());assert(r.h.resumes==0&&r.h.quits==0&&r.h.roots==0);++groups;}
  {Run r;r.bind();assert(r.frame());r.g.unloaded(999);assert(r.g.holding());r.g.unloaded(7);assert(!r.g.holding()&&r.h.roots==0&&r.h.resumes==0);++groups;}
- {Run r;r.bind();assert(r.frame());auto quit=r.h.quitCallback;quit();quit();assert(r.h.quits==1);assert(r.frame());++groups;}
+ {Run r;r.bind();assert(r.frame());auto quit=r.h.quitCallback;r.h.completedCallback();quit();quit();assert(r.h.quits==1);assert(r.frame());++groups;}
  {Run r;r.bind();assert(r.frame());auto invalidated=r.h.playingInvalidation;r.h.invalidate();invalidated();assert(r.h.resumes==1&&r.h.roots==0);++groups;}
  {Run r;r.h.failAcquire=true;r.h.arm();assert(!r.g.begin(1,11,std::string("installed-OS"),3));assert(r.h.roots==0&&!r.h.uiPlaying);++groups;}
  {Run r;r.bind();assert(r.frame());assert(r.h.pauses==1);
@@ -206,7 +208,7 @@ int main(){int groups=0;
   assert(r.h.uiState.firstDisplay(ticket,10,true,true));
   assert(!r.h.uiState.claimAlert(ticket,11.999,true));assert(r.h.uiState.claimAlert(ticket,12,true));
   assert(r.h.quits==0); // Timer never quits: sole validated user action must claim it.
-  assert(r.h.uiState.claimQuit(ticket));r.h.quitCallback();r.h.quitCallback();assert(r.h.quits==1);++groups;}
+  r.h.completedCallback();assert(r.h.uiState.claimQuit(ticket));r.h.quitCallback();r.h.quitCallback();assert(r.h.quits==1);++groups;}
  // Moving Begin does not soften exact installed ID / transport IN slot checks.
  {for(int mismatch=0;mismatch<2;++mismatch){Run r;r.h.arm("installed-vortex-IN",2);r.g.awake();
    assert(!r.g.begin(1,11,std::string(mismatch?"installed-vortex-IN":"vortex-group"),mismatch?3:2));
@@ -227,5 +229,18 @@ int main(){int groups=0;
   for(int n=0;n<1000;++n)assert(!r.frame());
   assert(r.h.events==std::vector<std::string>({"bound","due"})&&r.h.triggers==0);
   r.h.ready=true;assert(r.frame());assert(r.h.events==std::vector<std::string>({"bound","due","freeze"}));++groups;}
+ // A trigger/freeze is not completion, and user exit cannot overtake the barrier.
+ {Run r;r.bind();assert(r.frame());assert(r.h.completions==0);
+  r.h.quitCallback();assert(r.h.quits==0);r.h.completedCallback();r.h.completedCallback();
+  assert(r.h.completions==1);r.h.quitCallback();r.h.quitCallback();assert(r.h.quits==1);++groups;}
+ // Stale or failed UI cannot deliver a terminal success into this or another run.
+ {Run r;r.bind();assert(r.frame());auto complete=r.h.completedCallback;
+  r.h.invalidate();complete();assert(r.h.completions==0&&r.h.outcomeCancels==1);
+  r.h.arm();r.g.awake();assert(r.g.begin(1,11,std::string("installed-OS"),3));
+  complete();assert(r.h.completions==0);++groups;}
+ {Run r;r.bind();r.h.failPresentation=true;assert(!r.frame());r.h.completedCallback();
+  assert(r.h.completions==0&&r.h.outcomeCancels==1);++groups;}
+ {Run r;r.bind();assert(r.frame());auto complete=r.h.completedCallback;r.g.end();complete();
+  assert(r.h.completions==0&&r.h.quits==0);++groups;}
  std::cout<<groups<<" native gameplay groups passed\n";
 }

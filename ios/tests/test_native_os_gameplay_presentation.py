@@ -18,7 +18,7 @@ class GameplayContracts(unittest.TestCase):
         self.assertIn('config=gameplayPresentationPlans[levelID]',R)
         self.assertIn('row[@"presentation"][@"gameplay"]',R)
         self.assertNotIn('row[@"difficultyText"]',R)
-    def test_attachui_uses_exact_hud_objects(self):
+    def test_mode_renderer_uses_original_hud_objects(self):
         for s in ['"levelUICont"','"songsName","songsLevel"','r.children(go,r.type("UnityEngine.UI","Text"))']:
             self.assertIn(s,R)
         hud=source('PMRPEHudRuntime.inc');self.assertIn('"songsName","songsLevel"',hud)
@@ -26,7 +26,7 @@ class GameplayContracts(unittest.TestCase):
         self.assertLess(visuals.index('GameplayTextTail'),visuals.index('difficultyGameplayLabel'))
         self.assertLess(visuals.index('GameplayTextTail'),visuals.index('updateHud('))
         self.assertIn('~GameplayTextTail(){gameplayPresentationFrame(r);}',visuals)
-    def test_feature_writer_precedes_hud_tail(self):
+    def test_existing_feature_hook_still_renders_native_mode(self):
         hook=H[H.index('void onJudgeUpdate'):H.index('void onAddressableAudioUpdate')]
         self.assertLess(hook.index('pmfeatures::tick('),hook.index('pmcontent::gameplayPresentationFrame('))
     def test_only_text_mutation_no_score_shader_geometry(self):

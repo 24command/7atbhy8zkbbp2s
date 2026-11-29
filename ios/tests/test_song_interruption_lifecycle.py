@@ -73,7 +73,7 @@ int main() {
    assert(!r.h.uiState.claimAlert(ticket,1002,true));
    // User action may arrive across deactivation; claim remains once-only.
    assert(r.h.quits==0);
-   assert(r.h.uiState.claimQuit(ticket)); r.h.quitCallback(); r.h.quitCallback();
+   r.h.completedCallback(); assert(r.h.uiState.claimQuit(ticket)); r.h.quitCallback(); r.h.quitCallback();
    assert(!r.h.uiState.claimQuit(ticket));
    assert(r.h.quits==1 && r.h.resumes==0 && r.h.uiState.blocking() && r.g.holding());
    auto staleQuit=r.h.quitCallback; r.g.end(); staleQuit();

@@ -74,6 +74,24 @@ static int challengeProgress(lua_State *L) {
     return 1;
 }
 
+/* Read-only per-process preview outcome. Colon keys are an internal host
+   channel, never legal author progress keys, and never sent to the save store. */
+static int previewOutcome(lua_State *L) {
+    char id[PMOSChallengeIdMax + 1], key[PMOSProgressKeyMax + 1];
+    if (lua_gettop(L) != 1) return luaL_error(L, "previewOutcome expects one id");
+    word(L, 1, id, sizeof(id));
+    validateKeyChars(L, id, strlen(id));
+    snprintf(key, sizeof(key), "test:%s:done", id);
+    int available = readProgress(L, session(L), key) != 0;
+    snprintf(key, sizeof(key), "test:%s:clear", id);
+    int cleared = available && readProgress(L, session(L), key) != 0;
+    lua_createtable(L, 0, 3);
+    lua_pushboolean(L, available); lua_setfield(L, -2, "available");
+    lua_pushboolean(L, cleared); lua_setfield(L, -2, "cleared");
+    lua_pushboolean(L, available && !cleared); lua_setfield(L, -2, "failed");
+    return 1;
+}
+
 #include "PMChapterPresentation.inc"
 #include "PMChapterCues.inc"
 

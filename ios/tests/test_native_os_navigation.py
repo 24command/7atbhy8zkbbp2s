@@ -110,6 +110,7 @@ struct Clock{bool finished=false,committing=false;int starts=0;double last=0;voi
 double CACurrentMediaTime(){return 100;}
 int canceledInterruptions=0;
 void PMCancelSongInterruptionLaunch(){++canceledInterruptions;}
+void PMDoorDiscardPreviewOutcome(){}
 
 template<class F>bool cutChecked(F f){try{f();return true;}catch(...){return false;}}
 namespace chrome {enum class Face{Map};bool present(Runtime&,uint64_t,Face,bool,int,bool){return chromeOK;}}
@@ -233,6 +234,7 @@ struct Clock{bool finished=false,committing=false;int starts=0;double last=0;voi
 double CACurrentMediaTime(){return 100;}
 int canceledInterruptions=0;
 void PMCancelSongInterruptionLaunch(){++canceledInterruptions;}
+void PMDoorDiscardPreviewOutcome(){}
 
 """
         code += definition(COORD, 'void chapterReady(').replace('NSString *path', 'const char *path').replace('path.UTF8String?:""', 'path')
@@ -283,7 +285,10 @@ int main(){
         self.assertLess(begin.index('PMStorySequenceSelectorReady'), begin.index('pmnativecoordinator::ready'))
         self.assertIn('return;', begin.split('if(PMStorySequenceSelectorReady', 1)[1].split('pmnativecoordinator::ready', 1)[0])
         play = definition(COORD, 'bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){')
-        self.assertNotIn('navigation.', play)  # cancelled/failed Start is not a face transition
+        self.assertNotIn('navigation.presentedOS', play)
+        self.assertNotIn('navigation.presentedList', play)  # Start is not a face transition.
+        self.assertIn('if(routed && [card[@"preview"] boolValue])navigation.expectPreviewReturn', play)
+        self.assertEqual(play.count('navigation.'),1)
         self.assertLess(play.index('if(card[@"secretCourse"])'), play.index('scene::playStartSound(r)'))
         self.assertIn('if(shown){navigation.presentedOS', definition(COORD, 'bool presentMap('))
 

@@ -10,9 +10,10 @@ enum class Face { Default, List, OS };
 class Visit {
     std::string chapter_;
     Face face_ = Face::Default;
+    bool previewReturn_ = false;
 public:
     void chapter(std::string_view key) {
-        if (chapter_ != key) { chapter_ = key; face_ = Face::Default; }
+        if (chapter_ != key) { chapter_ = key; face_ = Face::Default; previewReturn_ = false; }
     }
     void presentedOS(std::string_view key) {
         if (key.empty()) return;
@@ -23,6 +24,9 @@ public:
         if (key.empty() || !owned || !uncovered || !settled) return;
         chapter(key); face_ = Face::List;
     }
+    void expectPreviewReturn(std::string_view key) { if(!key.empty()){chapter(key);previewReturn_=true;} }
+    bool expectsPreviewReturn(std::string_view key) const { return previewReturn_ && chapter_==key; }
+    void previewReturnShown(std::string_view key) { if(chapter_==key)previewReturn_=false; }
     bool wantsOS(std::string_view key, bool listFirst, bool switchHidden, bool checkpoint) const {
         // Routed checkpoints intentionally outrank face memory, as does OS-only UI.
         if (switchHidden || checkpoint) return true;
@@ -34,7 +38,7 @@ public:
         // A story/checkpoint auto-route through that menu is still the same visit.
         if (!automaticallyRouted && active && index == 6 &&
             path == "Assets/Phigros2/ChapterSelector/ChapterSelector.unity") {
-            chapter_.clear(); face_ = Face::Default;
+            chapter_.clear(); face_ = Face::Default; previewReturn_ = false;
         }
     }
 };

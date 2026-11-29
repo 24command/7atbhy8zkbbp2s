@@ -21,6 +21,7 @@ static int declareEnterScene(lua_State *L) {
         return luaL_error(L, "onEnterScene expects one table");
     PMOSEnterScene value = {0};
     value.declared = 1;
+    value.once = 1;
     value.sourceScreen = value.toScreen = value.initialScreen = -1;
     lua_pushnil(L);
     while (lua_next(L, 1)) {
@@ -36,6 +37,9 @@ static int declareEnterScene(lua_State *L) {
             enterSceneText(L, -1, field, value.sourceScreenName, sizeof(value.sourceScreenName));
         } else if (!strcmp(field, "to")) {
             enterSceneText(L, -1, field, value.toName, sizeof(value.toName));
+        } else if (!strcmp(field, "once")) {
+            if (!lua_isboolean(L, -1)) return luaL_error(L, "onEnterScene once must be boolean");
+            value.once = lua_toboolean(L, -1);
         } else if (!strcmp(field, "duration")) {
             if (lua_type(L, -1) != LUA_TNUMBER)
                 return luaL_error(L, "onEnterScene duration must be a number");
@@ -64,7 +68,7 @@ static void resolveEnterScene(lua_State *L, PMOSPage *page) {
         luaL_error(L, "onEnterScene screen and to must be distinct");
     if (scene->sourceScreen == page->entryTransition.screen || scene->toScreen == page->entryTransition.screen)
         luaL_error(L, "onEnterScene cannot use the reserved entryTransition screen");
-    scene->seen = readProgress(L, session(L), scene->key) != 0;
+    scene->seen = scene->once && readProgress(L, session(L), scene->key) != 0;
     if (!scene->seen && page->entryMovieKey[0] && !page->entryMovieSeen)
         luaL_error(L, "unseen onEnterScene and onEnterMovie cannot both be active");
     scene->initialScreen = scene->seen ? scene->toScreen : scene->sourceScreen;

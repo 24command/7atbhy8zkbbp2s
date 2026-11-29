@@ -25,6 +25,8 @@ bool PMUnlockMediaBusy(){return media;}
 void PMDoorCancelPending(){++cancels;}
 void PMDoorAbandon(){++abandons;}
 void PMDoorFinish(bool clear){++(clear?clears:losses);}
+int terminalFinishes=0;
+bool PMDoorFinishTerminal(){++terminalFinishes;PMDoorFinish(true);return true;}
 #include "../PhiMod/Sources/PMDoorGameplay.inc"
 void endPresentation(){assert(!doorProgress);++presentationEnds;}
 phimod::Session begin(phimod::Options options){
@@ -66,6 +68,32 @@ int main(){
   assert(presentationEnds==e+1 && diagnostics.size()==d+(attempt?1:0));
  };
  finishBoundDoor(true);finishBoundDoor(false);assert(clears==0 && losses==0);
+ // A legacy/default-false story cannot complete even a live exact door.
+ doorProgress=&pc;settleDoorTerminal(&pc,&session,false);
+ assert(doorProgress==&pc && terminalFinishes==0);doorProgress=nullptr;
+ // An interruption owns a different completion event, not native audio end.
+ for(int failure=0;failure<11;++failure){
+  const int before=terminalFinishes;
+  info.flags["levelOver"]=false;info.flags["canLevelOver"]=false;
+  doorProgress=&pc;terminalDoorProgress=&pc;
+  if(failure==1)pc.flags["levelBreak"]=true;
+  if(failure==2)pc.flags["_inChallengeMode"]=true;
+  if(failure==3)info.flags["chartLoaded"]=false;
+  if(failure==4)info.flags["levelOver"]=true;
+  auto badOptions=options;badOptions.autoplay=true;auto bad=begin(badOptions);
+  auto dead=begin(options);dead.seedTrackHP(0);
+  auto ended=begin(options);ended.result();
+  auto noHP=options;noHP.hpEnabled=false;auto noHPSession=begin(noHP);
+  settleDoorTerminal(&other,&session,false);assert(doorProgress==&pc);
+  settleDoorTerminal(&pc,failure==5?nullptr:failure==6?&bad:failure==8?&dead:failure==9?&ended:failure==10?&noHPSession:&session,failure==7);
+  assert(terminalFinishes==before+int(failure==0)&&!doorProgress&&!terminalDoorProgress);
+  settleDoorTerminal(&pc,&session,false);assert(terminalFinishes==before+int(failure==0));
+  pc.flags["levelBreak"]=false;pc.flags["_inChallengeMode"]=false;info.flags["chartLoaded"]=true;
+ }
+ info.flags["levelOver"]=true;info.flags["canLevelOver"]=true;
+ doorProgress=&pc;terminalDoorProgress=&pc;
+ const int beforeFallback=clears;settleDoorEnd(&pc,&session,false);
+ assert(clears==beforeFallback&&!doorProgress&&!terminalDoorProgress);
  // Actual production helper, not a test-side copy of its eligibility gate.
  settle(&session,false,true);
  assert(diagnostics.back().find("clear hp=5.000000")!=std::string::npos);
@@ -113,9 +141,11 @@ int main(){
  judge(1,phimod::Rating::Bad);judge(1,phimod::Rating::Miss);assert(session.hp()==2 && losses==0);
  observeDoorLoss(&other,session,true,2);assert(doorProgress==&pc);
  judge(2,phimod::Rating::Miss);assert(session.hp()==0 && losses==1 && lostDoorProgress==&pc);
- const int beforeLostClear=clears;
+ const int beforeLostClear=clears,abandonsAfterHPFailure=abandons;
  judge(2,phimod::Rating::Miss);settleDoorEnd(&pc,&session,false);abandonBoundDoor();
- assert(clears==beforeLostClear && losses==1);
+ // OnDestroy's guarded abandon is a no-op after HP Finish(NO), just as after
+ // the ordinary clear path in settle(). It cannot discard the preview event.
+ assert(clears==beforeLostClear && losses==1 && abandons==abandonsAfterHPFailure);
  settle(&session,false,false);
  session.seedTrackHP(2);assert(session.trackLost());settle(&session,false,false);
  // A late lethal callback after LevelBreak is an abandonment, including retry.

@@ -1,3 +1,4 @@
+#import "PMDoorRun.h"
 #import "PMSongInterruption.h"
 #import "PMChapterArt.h"
 #import "PMCoverImage.h"
@@ -85,6 +86,7 @@ static NSData *PMReadInterruptionMedia(NSString *chapter, NSString *src, NSArray
 - (instancetype)initWithConfig:(NSDictionary *)config image:(UIImage *)image audio:(NSDictionary<NSString *, NSData *> *)audio {
     if ((self = [super init])) {
         _at = [config[@"at"] doubleValue];
+        _completeChallenge = [config[@"completeChallenge"] boolValue];
         _delay = config[@"delay"] ? [config[@"delay"] doubleValue] : 2;
         _staged = config[@"effectDuration"] || config[@"blackDuration"] || config[@"blueDuration"];
         _effectDuration = [config[@"effectDuration"] doubleValue];
@@ -134,6 +136,10 @@ PMPreparedSongInterruption *PMPrepareSongInterruption(NSDictionary *config, NSSt
             (config[@"difficulty"] && !PMInterruptionText(config[@"difficulty"], YES)) ||
             (config[@"action"] && ![config[@"action"] isEqual:@"quit"])) {
             if (error) *error = PMInterruptionError(@"Invalid interruption timing, song, difficulty or action");
+            return nil;
+        }
+        if (config[@"completeChallenge"] && CFGetTypeID((__bridge CFTypeRef)config[@"completeChallenge"]) != CFBooleanGetTypeID()) {
+            if (error) *error = PMInterruptionError(@"completeChallenge expects boolean");
             return nil;
         }
         for (NSString *key in @[@"src", @"title", @"message", @"button"]) {
@@ -389,6 +395,7 @@ static UIImage *completeCover(const std::shared_ptr<PMInterruptionPayload>& payl
 @property(nonatomic) BOOL mediaSuspended;
 @property(nonatomic, strong) NSMutableArray *observers;
 @property(nonatomic, copy) void (^quit)(void);
+@property(nonatomic, copy) void (^completed)(void);
 - (void)clearUI;
 - (BOOL)renderStage:(PMInterruptionTicket)ticket;
 - (BOOL)displayMedia:(PMInterruptionTicket)ticket;
@@ -427,7 +434,7 @@ static void notifyInvalidation(const std::shared_ptr<PMInterruptionPayload>& pay
     self.effectSession = nil;[self stopAudio];
     self.mediaSuspended = NO;
     self.imageController.layoutChanged = nil;
-    self.clock = nil; self.observers = nil; self.quit = nil; self.alert = nil;
+    self.clock = nil; self.observers = nil; self.quit = nil; self.completed = nil; self.alert = nil;
     self.imageWindow = nil; self.imageController = nil;
     self.gameWindow = nil; self.gameScene = nil; self.gameController = nil;
     self.gameRoot = nil; self.gameView = nil;
@@ -589,16 +596,24 @@ static void notifyInvalidation(const std::shared_ptr<PMInterruptionPayload>& pay
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:payload->prepared.title
         message:payload->prepared.message preferredStyle:UIAlertControllerStyleAlert];
     __weak PMSongInterruptionOwner *weak = self;
-    [alert addAction:[UIAlertAction actionWithTitle:payload->prepared.button style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction *action) { (void)action; [weak close:ticket]; }]];
+    UIAlertAction *closeAction = [UIAlertAction actionWithTitle:payload->prepared.button style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *action) { (void)action; [weak close:ticket]; }];
+    closeAction.enabled = NO; // No user exit can race the terminal writer/barrier.
+    [alert addAction:closeAction];
     alert.modalInPresentation = YES;
     self.alert = alert;
     @try {
         [self.imageController presentViewController:alert animated:YES completion:^{
             PMSongInterruptionOwner *owner = weak;
             if (!owner || !owner->state.owns(ticket)) return;
-            if (owner.alert != alert || alert.presentingViewController != owner.imageController)
-                [owner invalidate:ticket];
+            if (owner.alert != alert || alert.presentingViewController != owner.imageController) {
+                [owner invalidate:ticket]; return;
+            }
+            if (![owner validHost:ticket]) return;
+            void (^completed)(void) = owner.completed;
+            owner.completed = nil; // Consume before reentrant outcome/presentation cleanup.
+            if (completed) completed();
+            if ([owner validHost:ticket]) closeAction.enabled = YES;
         }];
     } @catch (NSException *exception) { (void)exception; [self invalidate:ticket]; }
 }
@@ -636,6 +651,7 @@ BOOL PMArmSongInterruption(PMPreparedSongInterruption *prepared, NSString *chart
     }
     BOOL armed=owner->state.arm(std::move(payload), chartID.UTF8String, slot, prepared.at, prepared.delay,
         {bool(prepared.staged), prepared.effectDuration, prepared.blackDuration, prepared.blueDuration});
+    if (armed && prepared.completeChallenge) (void)PMDoorSetPendingTerminal(chartID, slot);
     PMDiagnosticsWrite([[NSString stringWithFormat:@"Song interruption arm chart=%@ slot=%d at=%.3f accepted=%d",chartID,slot,prepared.at,armed] UTF8String]);
     return armed;
 }
@@ -679,7 +695,10 @@ BOOL PMSongInterruptionDue(double songTime) {
     return [owner validHost:owner->state.ticket()] && owner->state.due(songTime);
 }
 BOOL PMTriggerSongInterruption(BOOL (^freeze)(void), void (^quit)(void)) {
-    if (!NSThread.isMainThread || !freeze || !quit) return NO;
+    return PMTriggerSongInterruptionWithCompletion(freeze, ^{}, quit);
+}
+BOOL PMTriggerSongInterruptionWithCompletion(BOOL (^freeze)(void), void (^completed)(void), void (^quit)(void)) {
+    if (!NSThread.isMainThread || !freeze || !completed || !quit) return NO;
     PMSongInterruptionOwner *owner = interruptionOwner();
     auto ticket = owner->state.ticket();
     if (![owner validHost:ticket] || owner->state.phase() != PMInterruptionState::Phase::Playing) return NO;
@@ -720,6 +739,7 @@ BOOL PMTriggerSongInterruption(BOOL (^freeze)(void), void (^quit)(void)) {
         window.rootViewController = controller;
         owner.imageController = controller; owner.imageWindow = window;
         owner.quit = [quit copy];
+        owner.completed = [completed copy];
         __weak PMSongInterruptionOwner *weak = owner;
         controller.layoutChanged = ^(CGSize size) {
             PMSongInterruptionOwner *current = weak;
@@ -742,6 +762,16 @@ BOOL PMTriggerSongInterruption(BOOL (^freeze)(void), void (^quit)(void)) {
         if (!activeWindow(host.window)) [owner suspend:ticket];
         return owner->state.owns(ticket);
     } @catch (NSException *exception) { (void)exception; [owner invalidate:ticket]; return NO; }
+}
+BOOL PMSongInterruptionLaunchCompletesChallenge(NSString *chartID, int slot) {
+    if (!NSThread.isMainThread || !PMInterruptionText(chartID)) return NO;
+    auto payload = interruptionOwner()->state.pendingPayload(chartID.UTF8String, slot);
+    return payload && payload->prepared.completeChallenge;
+}
+BOOL PMSongInterruptionCompletesChallenge(void) {
+    if (!NSThread.isMainThread) return NO;
+    auto payload = interruptionOwner()->state.payload();
+    return payload && payload->prepared.completeChallenge;
 }
 BOOL PMSongInterruptionBlocking(void) {
     if (!NSThread.isMainThread) return NO;
