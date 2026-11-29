@@ -6,6 +6,7 @@
 #import "PMUnlockMedia.h"
 #import "PMChapterOS.h"
 #include "PMNativeOSCoordinator.hpp"
+#include "PMNativeOSBlackPlay.hpp"
 #include "../Core/PMBuildInfo.hpp"
 #import "PMHookBackend.h"
 #import "PMSettings.h"
@@ -290,11 +291,13 @@ void onAwake(P self,P mi){
  if(broken){songinterruption::gameplay.end();pmstory::cancelLaunch();PMDoorCancelPending();}
  diagf("LevelControl.Awake calling original hpActive=%d",pmhp::active());
  orig<VoidFn>(h::levelAwake)(self,mi);
+ pmnativeblackplay::levelAwake(R(),self);
  if(PMSongInterruptionPending())songinterruption::nativeHost.launch("Awake returned pending",self);
  try{pmcontent::difficultyIntro(R(),self);}catch(const std::exception&e){diagf("Difficulty intro: %s",e.what());}
  diagf("LevelControl.Awake returned");
 }
 void onDestroy(P self,P mi){
+ pmnativeblackplay::levelDestroyed(R(),self);
  if(currentLevel && self!=currentLevel){orig<VoidFn>(h::levelDestroy)(self,mi);return;}
  if(self==currentLevel)songinterruption::gameplay.end(); // Only this scene may retire UI/pending.
  currentLevel=nullptr;
@@ -469,6 +472,7 @@ void updateStoryPresentation(P pc){
  }catch(const std::exception &e){diagf("Story cue update: %s",e.what());clearDoorPresentation();}
 }
 void onProgressUpdate(P self,P mi){
+ if(pmnativeblackplay::blockProgress(R(),self))return;
  if(songinterruption::tick(songinterruption::Entry::Progress,self))return;
  uint64_t count=++progressUpdateCalls;bool heartbeat=heartbeatDue(lastProgressHeartbeat,count);
  if(heartbeat)diagf("ProgressControl.Update enter n=%llu",(unsigned long long)count);
@@ -516,6 +520,7 @@ void onProgressUpdate(P self,P mi){
  try{diagnosticTick(R(),self,"ProgressControl.Update");}catch(const std::exception&e){diagf("ProgressControl.Update diagnostic failed: %s",e.what());}
 }
 void onJudgeUpdate(P self,P mi){
+ if(pmnativeblackplay::blockJudge(R(),self))return;
  if(songinterruption::tick(songinterruption::Entry::Judge,self))return;
  if(courseScoreFrozen())return;
  judgeUpdateSeen=true;
@@ -767,6 +772,7 @@ void onLevelInformation(P self,P mi){
   try{pmmodes::afterInformation(R(),self);}catch(const std::exception&e){fault(e);}
   try{pmcontent::afterChart(R(),self);}catch(const std::exception&e){diagf("Storyboard setup: %s",e.what());}
   try{pmfeatures::afterChart(R(),self);}catch(const std::exception&e){diagf("Feature setup: %s",e.what());}
+  pmnativeblackplay::levelInformationReady(R(),self);
   try{pmcontent::difficultyIntro(R(),self);}catch(const std::exception&e){diagf("Difficulty intro: %s",e.what());}
  }
  diagf("LevelControl.SetInformation finished n=%llu",(unsigned long long)count);
@@ -818,6 +824,7 @@ void onCreateNote(P self,int index,bool above,P mi){
  orig<void(*)(P,int,bool,P)>(h::lineCreateNote)(self,index,above,mi);
 }
 void onNoteManager(P self,P mi){
+ if(pmnativeblackplay::blockNotes(R(),self))return;
  if(songinterruption::tick(songinterruption::Entry::Notes,self))return;
  if(pmpractice::entryLoading(R(),self))return;
  if(pmpractice::paused()){try{auto&r=R();ensureFloorArray(r,r.get<P>(self,"levelInformation"));pmpractice::previewFrame(r,self);pmcontent::visuals(r,r.get<P>(self,"progressControl"));}catch(const std::exception&e){diagf("Practice preview failed: %s",e.what());}return;}
@@ -916,6 +923,7 @@ void onOSController(P self, P mi) {
 // IL2CPP passes UnityEngine.SceneManagement.Scene by value (one int32 field).
 struct SceneValue { int32_t handle; };
 void onOSSceneLoaded(SceneValue scene, int32_t mode, P mi) {
+ pmnativeblackplay::sceneLoaded(R(),scene.handle,mode);
  if (os::sceneLoaded(R(), scene.handle, mode)) return;
  orig<void(*)(SceneValue,int32_t,P)>(h::osSceneLoaded)(scene, mode, mi);
  if (mode==0 && !pmnativecoordinator::transitioning()) contentBoundary("Selector entry route",[&]{

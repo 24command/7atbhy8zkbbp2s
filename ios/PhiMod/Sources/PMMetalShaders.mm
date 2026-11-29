@@ -24,7 +24,7 @@ std::shared_ptr<Session> current;
 std::atomic<double>chartTime{-1000};std::atomic<unsigned>generation{0};
 CAMetalLayer*gameLayer=nil;BOOL savedFramebufferOnly=YES;
 id<MTLDevice>device=nil;
-std::atomic<bool>enabled{false};
+std::atomic<bool>enabled{false},preloadHold{false};
 std::set<std::string>logged;
 void report(NSString*s){PMDiagnosticsWrite(s.UTF8String);}
 #include "PMShaderRenderTrace.inc"
@@ -36,7 +36,7 @@ struct Params {float clock[4];float values[64][4];};
 // scheduled present. Retained command buffers retain temporary textures until
 // GPU completion. Never wait for the GPU or read pixels back to the CPU.
 void render(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable){
- if(!enabled.load()||!drawable||![drawable conformsToProtocol:@protocol(CAMetalDrawable)])return;
+ if(preloadHold.load()||!enabled.load()||!drawable||![drawable conformsToProtocol:@protocol(CAMetalDrawable)])return;
  std::lock_guard<std::mutex>guard(stateLock);
  id<CAMetalDrawable>metal=(id<CAMetalDrawable>)drawable;
  if(!current||metal.layer!=gameLayer||buffer.device!=device)return;
@@ -90,7 +90,7 @@ void render(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable){
 }
 void safeRender(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable){
  if(traceEnabled.load()){@try{tracePresent(buffer,drawable);}@catch(NSException*exception){(void)exception;traceEnabled=false;}}
- if(!enabled.load())return;
+ if(preloadHold.load()||!enabled.load())return;
  static char stampKey;
  @autoreleasepool { @try {
   NSNumber*stamp=objc_getAssociatedObject(buffer,&stampKey);unsigned token=generation.load();
@@ -153,7 +153,10 @@ std::shared_ptr<Session>parse(NSString*folder,id<MTLDevice>compileDevice){
  return session;
 }
 }
-void PMMetalShadersClear(){enabled=false;++generation;chartTime=-1000;std::lock_guard<std::mutex>guard(stateLock);current.reset();logged.clear();traceReset();if(gameLayer)gameLayer.framebufferOnly=savedFramebufferOnly;gameLayer=nil;}
+static std::atomic<unsigned> preparingGeneration{0};
+void PMMetalShadersSetPreloadHold(bool held){preloadHold=held;}
+bool PMMetalShadersPreparing(){unsigned p=preparingGeneration.load();return p && p==generation.load();}
+void PMMetalShadersClear(){preparingGeneration=0;enabled=false;++generation;chartTime=-1000;std::lock_guard<std::mutex>guard(stateLock);current.reset();logged.clear();traceReset();if(gameLayer)gameLayer.framebufferOnly=savedFramebufferOnly;gameLayer=nil;}
 void PMMetalShadersTick(double time){chartTime=time;}
 void PMMetalShadersLoad(NSString*folder){
  PMMetalShadersClear();if(!folder.length)return;
@@ -167,7 +170,7 @@ void PMMetalShadersLoad(NSString*folder){
   std::istringstream declarations(effects.UTF8String);std::string declaration;bool needsStages=false;
   while(std::getline(declarations,declaration)){std::istringstream row(declaration);char tag;int index,global;if(row>>tag){if(tag=='R')needsStages=true;else if(tag=='F'&&(row>>index>>global)&&!global)needsStages=true;}}
   if(needsStages)traceBegin(folder);
-  unsigned token=generation.load();id<MTLDevice>compileDevice=device;
+  unsigned token=generation.load();preparingGeneration=token;id<MTLDevice>compileDevice=device;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{@autoreleasepool{
    try{auto ready=parse(folder,compileDevice);std::lock_guard<std::mutex>guard(stateLock);if(token!=generation.load())return;
     // Compile pipelines off the render thread for the selected surface format.
@@ -176,8 +179,8 @@ void PMMetalShadersLoad(NSString*folder){
     NSError*reportError=nil;NSData*reportData=[NSJSONSerialization dataWithJSONObject:@{@"version":@1,@"backend":@"Metal final-drawable",@"deviceRenderVerified":@NO,@"effects":ready->compatibility} options:NSJSONWritingPrettyPrinted error:&reportError];
     if(!reportData||![reportData writeToFile:ready->reportPath options:NSDataWritingAtomic error:&reportError])report([NSString stringWithFormat:@"Shader compatibility report failed: %@",reportError.localizedDescription]);
     else report([@"Shader compatibility report: " stringByAppendingString:ready->reportPath]);
-    current=ready;enabled=!ready->effects.empty();if(ready->effects.empty()&&!traceEnabled.load())dispatch_async(dispatch_get_main_queue(),^{if(token==generation.load())PMMetalShadersClear();});report([NSString stringWithFormat:@"RPE Metal global shaders ready: %lu",(unsigned long)ready->effects.size()]);
-   }catch(const std::exception&e){report([NSString stringWithFormat:@"Shader session failed: %s",e.what()]);}
+    current=ready;enabled=!ready->effects.empty();unsigned expected=token;preparingGeneration.compare_exchange_strong(expected,0);if(ready->effects.empty()&&!traceEnabled.load())dispatch_async(dispatch_get_main_queue(),^{if(token==generation.load())PMMetalShadersClear();});report([NSString stringWithFormat:@"RPE Metal global shaders ready: %lu",(unsigned long)ready->effects.size()]);
+   }catch(const std::exception&e){unsigned expected=token;preparingGeneration.compare_exchange_strong(expected,0);report([NSString stringWithFormat:@"Shader session failed: %s",e.what()]);}
   }});
  }catch(const std::exception&e){report([NSString stringWithFormat:@"Shader attach failed: %s",e.what()]);PMMetalShadersClear();}
 }

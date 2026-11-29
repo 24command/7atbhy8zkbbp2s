@@ -259,6 +259,7 @@ static int actionSong(lua_State *L, const PMOSSession *s, const char *action) {
 #include "PMChapterEnterScene.inc"
 #include "PMChapterAudio.inc"
 #include "PMChapterInterruption.inc"
+#include "PMChapterSongPresentation.inc"
 
 typedef struct { const char *source; size_t length; } Script;
 
@@ -267,6 +268,7 @@ static int evaluate(lua_State *L) {
     lua_pushcfunction(L,onEnterMovie); lua_setglobal(L,"onEnterMovie");
     lua_pushcfunction(L, declareEntryTransition); lua_setglobal(L, "entryTransition");
     lua_pushcfunction(L, declareSongInterruption); lua_setglobal(L, "songInterruption");
+    lua_pushcfunction(L, declareSongPresentation); lua_setglobal(L, "songPresentation");
     lua_pushcfunction(L, declareAudio); lua_setglobal(L, "audio");
     lua_pushcfunction(L, declareEnterScene); lua_setglobal(L, "onEnterScene");
     lua_pushcfunction(L, nativeChapter); lua_setglobal(L, "nativeChapter");
@@ -394,6 +396,8 @@ PMOSSession *PMOSStartWithProgress(const char *src, size_t len, int songs,
     s->declaring = NULL;
     if (!ok) {
         page->songInterruptionCount = 0;
+        page->songPresentationCount = 0;
+        memset(page->songPresentations, 0, sizeof(page->songPresentations));
         page->audioCueCount = 0;
         memset(&page->enterScene, 0, sizeof(page->enterScene));
         page->enterScene.sourceScreen = page->enterScene.toScreen = page->enterScene.initialScreen = -1;

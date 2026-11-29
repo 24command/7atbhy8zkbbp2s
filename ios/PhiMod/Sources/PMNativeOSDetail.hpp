@@ -19,7 +19,20 @@ P findDonor(Runtime&, P donorRoot, Style);
 // C9 builds stock addressable keys internally. For a PM/ cover pass the live
 // Unity Sprite resolved for this exact selection, or a row whose cover loader
 // has already settled on its exact coverAssetCode. Otherwise open/update fails.
-uint64_t open(Runtime&, Style, P donorRoot, P row, int slot, const Speech& = {}, bool narrow=false, P coverSprite=nullptr);
-bool update(Runtime&, uint64_t visit, P row, int slot, P coverSprite=nullptr);
+uint64_t open(Runtime&, Style, P donorRoot, P row, int slot, const Speech& = {}, bool narrow=false, P coverSprite=nullptr, NSDictionary *presentation=nil);
+bool update(Runtime&, uint64_t visit, P row, int slot, P coverSprite=nullptr, NSDictionary *presentation=nil);
+// Presentation is copied at open/update; nil resets all overrides. No SongInfo writes.
+// title/composer/charter: {mode:normal|custom|scramble,text?,characters?,interval?}.
+// coverPath: local image path (takes precedence over coverSprite); optional coverData:
+// prevalidated NSData (<=32 MiB) avoids main-thread file I/O. Same path is immutable
+// within a visit and reuses one texture/sprite. difficultyText: name AND number string;
+// showAT:false hides the panel AT LevelInfo only; the host filters its own choices.
+// C9 has no serialized charter label; no additional UI is created.
+// Call after native animation updates on the main thread (e.g. at 30 Hz).
+// The two-argument overload supplies std::chrono::steady_clock seconds.
+// First tick anchors the clock; invalid/stale/backwards ticks return false.
+// A successful update resets text cadence but retains the visit clock.
+bool tick(Runtime&, uint64_t visit);
+bool tick(Runtime&, uint64_t visit, double elapsedSeconds);
 void close(Runtime&, uint64_t visit);
 }

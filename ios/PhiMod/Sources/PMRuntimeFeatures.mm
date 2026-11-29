@@ -49,7 +49,7 @@ bool skinHoldCompact=false;
 int skinHead=50,skinTail=50,skinHeadMH=50,skinTailMH=50,skinCols=5,skinRows=6;
 std::set<int>skinBoundTypes;bool skinReady=false;std::map<P,P>skinBoundNotes;std::map<P,bool>skinHighlights;std::map<P,P>skinOriginals;std::map<P,uint32_t>skinOriginalRoots;
 struct TrackEvent { double s=0,e=0,a=0,b=0; };
-struct Video { int index=0; double start=0; std::string scale,path; std::map<std::string,std::vector<TrackEvent>> tracks; uint32_t go=0,texture=0; P player=nullptr,raw=nullptr; bool begun=false,failed=false,prepared=false,wasActive=false,colorSet=false,rawEnabled=false;double length=0;Color lastColor{}; };
+struct Video { int index=0; double start=0; std::string scale,path; std::map<std::string,std::vector<TrackEvent>> tracks; uint32_t go=0,texture=0; P player=nullptr,raw=nullptr; bool begun=false,failed=false,prepared=false,wasActive=false,colorSet=false,rawEnabled=false,openingStarted=false,openingWarmed=false;double length=0;Color lastColor{}; };
 std::vector<Video> videos;
 uint32_t videoLevel=0;
 bool legacyActive=false; int legacyStep=-1,legacyJudge=-1; std::string legacyFace;
@@ -163,7 +163,7 @@ void destroyVideoObject(Runtime&r,uint32_t &handle,bool releaseTexture){
 void releaseVideo(Runtime&r,Video&v){
  try{if(r.alive(v.raw)){bool no=false;r.call(v.raw,"set_enabled",{"System.Boolean"},{&no});}if(r.alive(v.player))r.call(v.player,"Stop");}catch(...){}
  destroyVideoObject(r,v.go,false);destroyVideoObject(r,v.texture,true);
- v.player=v.raw=nullptr;v.prepared=v.begun=v.wasActive=v.colorSet=v.rawEnabled=false;
+ v.player=v.raw=nullptr;v.prepared=v.begun=v.wasActive=v.colorSet=v.rawEnabled=v.openingStarted=v.openingWarmed=false;
 }
 void clearVideos(Runtime&r){for(Video&v:videos)releaseVideo(r,v);videos.clear();}
 void prepareVideosFromEffects(Runtime&r,P level,NSString*folder){
@@ -435,6 +435,31 @@ void styleLine(Runtime&r,void*renderer){
 void levelBegin(Runtime&r,void*level){PMMetalShadersClear();clearVideos(r);if(videoLevel){r.gchandle_free(videoLevel);videoLevel=0;}releaseRoots(r);if(PMSettingBool("skinEnabled"))logf("Skin load deferred until chart information is ready");if(level)videoLevel=r.gchandle_new(level,false);prepareLegacy(r);}
 void levelEnd(Runtime&r){PMMetalShadersClear();clearVideos(r);if(videoLevel){r.gchandle_free(videoLevel);videoLevel=0;}clearLegacy();releaseRoots(r);}
 void afterChart(Runtime&r,void*level){try{loadSkin(r);}catch(const std::exception&e){logf("Skin runtime setup failed: %s",e.what());releaseRoots(r);}try{prepareVideos(r,level);}catch(const std::exception&e){logf("RPE video load failed: %s",e.what());}try{NSString*identifier=pmcontent::gameplayChartID(r);NSString*folder=resourceFolder(identifier);PMMetalShadersLoad(folder);}catch(const std::exception&e){logf("RPE shader metadata scan failed: %s",e.what());}}
+bool preloadOpening(Runtime&r,void*level){
+ if(videoLevel && target(r,videoLevel)!=level)return false;
+ bool ready=!PMMetalShadersPreparing();
+ for(auto&v:videos){
+  if(v.failed||v.path.empty()||v.start>0)continue;
+  makeVideo(r,v);if(v.failed)continue;
+  if(!v.player || !r.unbox<bool>(r.call(v.player,"get_isPrepared"))){ready=false;continue;}
+  v.length=r.unbox<double>(r.call(v.player,"get_length"));
+  if(!(v.length>0)||!std::isfinite(v.length)){ready=false;continue;}
+  v.prepared=true;
+  double at=std::max(0.,-v.start);if(at>=v.length)continue;
+  if(v.openingWarmed)continue;
+  if(!v.openingStarted){
+   // Hidden decoder only. Do not set raw.enabled or advance chart time.
+   r.call(v.player,"set_externalReferenceTime",{"System.Double"},{&at});
+   r.call(v.player,"set_time",{"System.Double"},{&at});
+   r.call(v.player,"Play");v.openingStarted=true;ready=false;continue;
+  }
+  auto frame=r.unbox<int64_t>(r.call(v.player,"get_frame"));
+  double decoded=r.unbox<double>(r.call(v.player,"get_time"));
+  if(frame<0 || !std::isfinite(decoded) || std::fabs(decoded-at)>.15){ready=false;continue;}
+  r.call(v.player,"Pause");v.openingWarmed=true;
+ }
+ return ready;
+}
 void observe(int rating){if(legacyActive)legacyJudge=rating==0?2:rating==1?1:0;}
 void flushHitEffects(Runtime&r){try{finishPackEffects(r);}catch(const std::exception&e){if(skinErrors.insert(e.what()).second)logf("Hit effect placement failed: %s",e.what());}}
 void noteMoved(Runtime&r,void*control,bool hold){flushHitEffects(r);if(!skinReady||!control)return;try{P c=control;

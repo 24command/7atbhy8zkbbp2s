@@ -6,6 +6,7 @@
 #include "PMIL2CPP.hpp"
 #include "PMNativeOSScene.hpp"
 #include "PMNativeOSStartSound.hpp"
+#include "PMNativeOSBlackPlay.hpp"
 #include "PMNativeOSNavigation.hpp"
 #include "PMNativeOSEnterScene.hpp"
 #include "PMNativeOSTransition.hpp"
@@ -97,7 +98,20 @@ void mapTapAccepted(uint64_t owner,int index){
 }
 void clearScene(Runtime &r,uint64_t closingVisit=visit){resetMapAudio();enterSceneClock.reset();mapRevealed=nil;unlockQueue.clear();previousUnlockTick=0;stopClock(); [actions invalidate]; actions=nil; mountMap=nil; applyCheckpoint=nil; if(detailID)panel::close(r,detailID);detailID=0;if(mapID)map::close(r,mapID);mapID=0;if(closingVisit)chrome::close(r,closingVisit);chromeView={};rows::release();detail=nil;selected=nil;choices=nil;busy=false;}
 NSDictionary *entry(NSDictionary *card){NSString *sid=card[@"sid"]?:card[@"installedID"];if(!sid)return nil;NSMutableDictionary *e=[@{@"songID":sid} mutableCopy];if(card[@"difficulty"])e[@"difficulty"]=card[@"difficulty"];return e;}
-NSArray *options(NSDictionary *card){NSArray *replays=card[@"replaySongs"];if(replays.count)return replays;NSDictionary *e=entry(card);return e?@[e]:@[];}
+NSDictionary *songPresentation(NSDictionary *choice,NSDictionary *card){
+ NSString *sid=choice[@"songID"]?:card[@"sid"]?:card[@"installedID"];
+ return (sid.length?program.visibleBySong[sid][@"presentation"]:nil)?:card[@"presentation"];
+}
+NSArray *options(NSDictionary *card){
+ NSArray *replays=card[@"replaySongs"];NSDictionary *e=entry(card);
+ NSArray *all=replays.count?replays:e?@[e]:@[];
+ NSDictionary *display=card[@"presentation"]?:songPresentation(e,card);
+ if(!display[@"showAT"] || [display[@"showAT"] boolValue])return all;
+ NSMutableArray *visible=[NSMutableArray array];
+ for(NSDictionary *choice in all){NSString *name=choice[@"difficulty"]?:program.visibleBySong[choice[@"songID"]][@"difficulty"];
+  if(!name.length || [name caseInsensitiveCompare:@"AT"]!=NSOrderedSame)[visible addObject:choice];}
+ return [visible copy];
+}
 void discardHandoff(){handoffScene=0;}
 int sceneHandle(Runtime &r,P sceneValue){
  struct SceneValue { int32_t handle; };
@@ -139,11 +153,12 @@ void openPanel(Runtime &r,NSDictionary *card){
  NSArray *available=options(card);NSDictionary *first=nil;rows::Row row;
  for(NSDictionary *entry in available){if(rowFor(entry,row)){first=entry;break;}}
  if(!first){PMDiagnosticsWrite("Chapter OS: selected song has no available difficulty");return;}
+ NSString *displayError=program.visibleBySong[first[@"songID"]][@"presentationError"];if(displayError.length){PMOSShowLoadError(displayError);return;}
  // The detail copy belongs to this selection. Its creation must not block entry to the map.
  if(!chrome::resetDetail(r,visit)){presentMap(r);return;}
  map::present(r,mapID,false,false,false);chrome::present(r,visit,chrome::Face::Detail,false);
  panel::Speech speech{card[@"speechHeading"],card[@"caption"],[card[@"seconds"] doubleValue],card[@"waveform"]};
- detailID=panel::open(r,program.nativeChapter==8?panel::Style::c8:panel::Style::c9,chromeView.detailRoot,row.row,row.slot,speech,false,row.cover);
+ detailID=panel::open(r,program.nativeChapter==8?panel::Style::c8:panel::Style::c9,chromeView.detailRoot,row.row,row.slot,speech,false,row.cover,songPresentation(first,card));
  if(!detailID){if(!presentMap(r))leave(r,false);return;}
  detail=card;selected=first;choices=available;mode=Mode::detail;syncMapAudio(r);
  if(!chrome::present(r,visit,chrome::Face::Detail,true,allowedSlots()))closePanel(r);
@@ -341,7 +356,7 @@ void arrived(Runtime &r,uint64_t token,scene::Route route,P root){
  previousUnlockTick=CACurrentMediaTime();
  clockSource=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_main_queue());
  dispatch_source_set_timer(clockSource,DISPATCH_TIME_NOW,NSEC_PER_SEC/30,NSEC_PER_MSEC*3);
- dispatch_source_set_event_handler(clockSource,^{if(visit!=token)return;tickEntryScene(*game);tickUnlocks(*game);if(mode==Mode::map)map::tick(*game,mapID);syncMapAudio(*game);});dispatch_resume(clockSource);
+ dispatch_source_set_event_handler(clockSource,^{if(visit!=token)return;tickEntryScene(*game);tickUnlocks(*game);if(mode==Mode::map)map::tick(*game,mapID);if(mode==Mode::detail&&detailID)panel::tick(*game,detailID);syncMapAudio(*game);});dispatch_resume(clockSource);
  };
  if(cutTicket){mapRevealed=[revealed copy];pollPreparedMap(game,token,epoch,cutTicket);}
  else {
@@ -407,6 +422,9 @@ bool armGameplay(NSDictionary *card,const rows::Start &song){
 bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
  if(!card || !choice || !program.visibleBySong[choice[@"songID"]] || busy || (mode!=Mode::map && mode!=Mode::detail) ||
     revision!=PMContentStore.shared.revision || !scene::activeRoot(r) || PMUnlockMediaBusy())return false;
+ NSString *displayError=program.visibleBySong[choice[@"songID"]][@"presentationError"];if(displayError.length){PMOSShowLoadError(displayError);return false;}
+ NSDictionary *launchStyle=songPresentation(choice,card)[@"transition"];
+ const bool black=[launchStyle[@"style"] isEqual:@"black"];
  NSString *interruptionError=program.visibleBySong[choice[@"songID"]][@"interruptionError"];
  if(interruptionError.length){PMOSShowLoadError(interruptionError);return false;}
  if(card[@"secretCourse"]){
@@ -446,10 +464,14 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
     }
     return armed;
    };
-   started=scene::play(*rt,token,song.info,arm,finished);
+   if(black){P sourceController=cutSource(*rt,Mode::mapCut);
+    started=pmnativeblackplay::begin(*rt,rt->get<P>(sourceController,"cutOut"),song.info,
+       ![launchStyle[@"load"] isEqual:@"before"],[launchStyle[@"waitReady"] boolValue],arm,finished);
+   }else started=scene::play(*rt,token,song.info,arm,finished);
   });
   if(!started)finished(false);
  };
+ if(black){resume(YES);return started;}
  bool intro=false;
  if(!cutChecked([&]{intro=pmunlock::chapterStartIntro(r,song.chartID,valid,resume);})){busy=false;audioStarting=false;syncMapAudio(r);return false;}
  if(intro)return true;
@@ -698,7 +720,7 @@ void dispatchOwned(Runtime &r,P b){
  case chrome::Intent::Back:if(mode==Mode::detail)closePanel(r);else leave(r,true);break;
  case chrome::Intent::List:if(mode==Mode::map && !gated)beginManualCut(r,Mode::mapCut);break;
  case chrome::Intent::Start:if(detail&&selected)playSelection(r,detail,selected);break;
- case chrome::Intent::Slot:for(NSDictionary *e in choices){rows::Row row;if(rowFor(e,row)&&row.slot==action.slot&&panel::update(r,detailID,row.row,row.slot,row.cover)){selected=e;chrome::present(r,visit,chrome::Face::Detail,true,allowedSlots());break;}}break;
+ case chrome::Intent::Slot:for(NSDictionary *e in choices){rows::Row row;if(rowFor(e,row)&&row.slot==action.slot&&panel::update(r,detailID,row.row,row.slot,row.cover,songPresentation(e,detail))){selected=e;chrome::present(r,visit,chrome::Face::Detail,true,allowedSlots());break;}}break;
  default:break;
  }
 }

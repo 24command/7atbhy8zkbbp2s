@@ -11,6 +11,8 @@ void attach(pmbridge::Runtime&);
 void levelBegin(pmbridge::Runtime&, void* level);
 void levelEnd(pmbridge::Runtime&);
 void afterChart(pmbridge::Runtime&, void* level);
+// Warm only media needed at the opening, never all future video decoders.
+bool preloadOpening(pmbridge::Runtime&,void* level);
 void noteMoved(pmbridge::Runtime&, void* control, bool hold);
 void tick(pmbridge::Runtime&, void* progress);
 void observe(int rating);

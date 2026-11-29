@@ -12,6 +12,7 @@
 #import "PMStoryCueRun.h"
 #import "PMSongInterruption.h"
 #import "PMNativeOSInterruptionPlan.h"
+#import "PMNativeOSSongPresentation.h"
 #import "PMDifficultyMetadata.h"
 #import <UIKit/UIGeometry.h>
 #import <AVFoundation/AVFoundation.h>
@@ -172,6 +173,18 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
         });
         if(bySong[sid][@"interruptionError"])
             PMDiagnosticsWrite([[NSString stringWithFormat:@"Chapter OS song %@: %@",sid,bySong[sid][@"interruptionError"]] UTF8String]);
+    }
+    for(int i=0;i<plan->songPresentationCount;++i){
+        const auto &spec=plan->songPresentations[i];NSString *sid=order[spec.song-1];
+        NSMutableDictionary *row=[bySong[sid] mutableCopy];NSString *failure=nil;
+        if(row[@"presentation"] || row[@"presentationError"])failure=@"同一谱面存在重复的曲目显示配置";
+        else if(spec.difficulty[0] && [PMDifficultyName(@(spec.difficulty)) caseInsensitiveCompare:PMDifficultyName(songs[sid][@"level"])]!=NSOrderedSame)
+            failure=@"曲目显示配置难度与已安装谱面不匹配";
+        else {NSError *error=nil;NSDictionary *config=PMOSSongPresentationConfig(spec,chapterDir,&error);
+            if(config)row[@"presentation"]=config;else failure=error.localizedDescription?:@"曲目显示配置资源无效";}
+        if(failure){[row removeObjectForKey:@"presentation"];row[@"presentationError"]=failure;
+            PMDiagnosticsWrite([NSString stringWithFormat:@"Chapter OS song %@ presentation: %@",sid,failure].UTF8String);}
+        bySong[sid]=[row copy];
     }
     NSMutableArray *cards = [NSMutableArray array];
     NSMutableSet *overridden = [NSMutableSet set];

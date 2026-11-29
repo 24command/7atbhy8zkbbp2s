@@ -1,0 +1,31 @@
+from pathlib import Path
+import unittest
+R=Path(__file__).resolve().parents[1]/'PhiMod/Sources'
+class CoveredPlay(unittest.TestCase):
+ def test_existing_hooks_hold_while_native_load_can_progress(self):
+  s=(R/'PMHookBackend.mm').read_text('utf-8')
+  for name,gate in [('onProgressUpdate','blockProgress'),('onJudgeUpdate','blockJudge'),('onNoteManager','blockNotes')]:
+   body=s.split('void '+name+'(P self,P mi){',1)[1].split('\n}',1)[0]
+   self.assertIn('pmnativeblackplay::'+gate+'(R(),self)',body)
+   self.assertLess(body.index('pmnativeblackplay::'),body.index('songinterruption::'))
+  self.assertIn('pmnativeblackplay::levelAwake(R(),self)',s)
+  self.assertIn('pmnativeblackplay::levelInformationReady(R(),self)',s)
+  source=(R/'PMNativeOSBlackPlay.mm').read_text('utf-8')
+  for contract in ['p->gate.load()', 'p->gate.ready(ready)', 'state!=3', 'state==2', 'get_isInitialized', 'state.fullPath==hash[i]', 'pmfeatures::preloadOpening', 'cut::ready(p->ticket)', 'p->r.call(p->progress,"Play"']:
+   self.assertIn(contract,source)
+  self.assertNotIn('StopAllCoroutines',source)
+ def test_default_native_and_explicit_black_path(self):
+  s=(R/'PMNativeOSCoordinator.mm').read_text('utf-8')
+  self.assertIn('else started=scene::play',s)
+  self.assertIn('if(black){resume(YES);return started;}',s)
+  self.assertIn('pmnativeblackplay::begin',s)
+  self.assertIn('songPresentation(first,card)',s)
+  self.assertIn('songPresentation(e,detail)',s)
+ def test_resources_not_merely_scene_loaded(self):
+  s=(R/'PMNativeOSBlackPlay.mm').read_text('utf-8')
+  for contract in ['p.initialized&&info&&p.r.get<bool>(info,"chartLoaded")','get_loadState','get_clip','ready.features=pmfeatures::preloadOpening','frame<=p->readyFrame','PMMetalShadersSetPreloadHold(true)','PMMetalShadersSetPreloadHold(false)']:
+   self.assertIn(contract,s)
+  self.assertIn('void sceneLoaded',s)
+  body=s.split('void sceneLoaded',1)[1]
+  self.assertNotIn('cut::ready',body)
+if __name__=='__main__':unittest.main()

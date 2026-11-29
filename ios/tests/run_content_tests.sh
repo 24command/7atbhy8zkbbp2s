@@ -23,6 +23,8 @@ clang++ -std=c++17 -fobjc-arc -DPMDOOR_RUN_HOST_TEST -framework Foundation -fram
   ./chaptervm
   clang -std=c99 -O2 -UNDEBUG "$ROOT/tests/PMChapterPMAOneShotTest.c" ./*.o -o chaptervm
   ./chaptervm
+  clang -std=c99 -O2 -UNDEBUG "$ROOT/tests/PMChapterSongPresentationTest.c" ./*.o -o chaptervm
+  ./chaptervm
   clang -std=c99 -O2 -UNDEBUG "$ROOT/tests/PMChapterAudioTest.c" ./*.o -o chaptervm
   ./chaptervm
   clang -std=c99 -O2 -UNDEBUG "$ROOT/tests/PMChapterInterruptionTest.c" ./*.o -o chaptervm
@@ -64,6 +66,12 @@ clang++ -std=c++17 -fobjc-arc -DPMDOOR_RUN_HOST_TEST -framework Foundation -fram
 )
 python3 "$ROOT/tests/test_song_interruption_timeline.py"
 python3 "$ROOT/tests/test_song_interruption_glitch.py"
+clang++ -std=c++17 -fobjc-arc -framework Foundation "$ROOT/tests/PMNativeOSSongPresentationTest.mm" -o "$OUT/core"
+"$OUT/core"
+clang++ -std=c++17 -O2 "$ROOT/tests/PMNativeOSDetailPresentationTest.cpp" -o "$OUT/core"
+"$OUT/core"
+clang++ -std=c++17 -O2 "$ROOT/tests/PMNativeOSBlackPlayTest.cpp" -o "$OUT/core"
+"$OUT/core"
 clang++ -std=c++17 -O2 "$ROOT/tests/PMPreviewGameplayTest.cpp" -o "$OUT/core"
 "$OUT/core"
 clang++ -std=c++17 -O2 "$ROOT/tests/PMNativeOSAudioTimelineTest.cpp" -o "$OUT/core"

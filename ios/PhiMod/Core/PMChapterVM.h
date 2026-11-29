@@ -107,6 +107,48 @@ typedef struct {
     char src[256], title[256], message[1024], button[256];
     PMOSSongInterruptionAction action; /* Required explicit Lua action='quit'. */
 } PMOSSongInterruption;
+/* Per-song native display overrides, independent of challenges/interruption.
+   song is a one-based chapter index; omitted/empty difficulty is an exact host
+   default-chart selection, NOT a wildcard. No declaration means no override.
+   Presence flags distinguish omitted fields, explicit normal, false and empty
+   custom text. All strings are owned UTF-8 bytes without embedded NUL.
+   cover is a local PNG basename (host still enforces filesystem/symlink safety).
+   Text tables require mode; all other fields are optional. normal means the
+   actual native value, never another field/song or a synthesized replacement.
+   interval defaults to .05 seconds; supplied values must be finite in (0,600].
+   The host interprets text/characters only for the selected mode. */
+enum { PMOSMaxSongPresentations = 32, PMOSPresentationMaxInterval = 600 };
+typedef enum {
+    PMOSPresentationNormal, PMOSPresentationCustom, PMOSPresentationScramble
+} PMOSPresentationMode;
+typedef struct {
+    PMOSPresentationMode mode;
+    char text[256], characters[1024];
+    double interval;
+    int hasText, hasCharacters, hasInterval;
+} PMOSPresentationText;
+typedef enum { PMOSPresentationNative, PMOSPresentationBlack } PMOSPresentationStyle;
+typedef enum { PMOSPresentationBefore, PMOSPresentationCovered } PMOSPresentationLoad;
+typedef struct {
+    PMOSPresentationStyle style;
+    PMOSPresentationLoad load;
+    int waitReady;
+    int hasStyle, hasLoad, hasWaitReady;
+} PMOSPresentationTransition;
+/* Omitted style is native. Native accepts only before/false (the native path
+   itself owns its readiness); black defaults to covered/true. Explicit native
+   conflicts are errors, not silent rewrites. hasTransition gates use of this
+   entire plan, so a missing transition preserves the existing native path. */
+typedef struct {
+    int song;
+    char difficulty[96], cover[256];
+    PMOSPresentationText title, composer, charter;
+    char difficultyText[256];
+    int showAT;
+    PMOSPresentationTransition transition;
+    int hasDifficulty, hasCover, hasTitle, hasComposer, hasCharter;
+    int hasDifficultyText, hasShowAT, hasTransition;
+} PMOSSongPresentation;
 enum { PMOSMaxChallengeIntro = 4, PMOSMaxChallengeNextSongs = 2, PMOSMaxChallengeReplays = 8 };
 typedef struct { int song; char difficulty[96]; } PMOSChallengeSong;
 typedef struct {
@@ -210,6 +252,8 @@ typedef struct {int nodes,screens;double aspect;char names[PMOSMaxScreens][PMOSS
     PMOSEnterScene enterScene;
     int audioCueCount;
     PMOSAudioCue audioCues[PMOSMaxAudioCues];
+    int songPresentationCount;
+    PMOSSongPresentation songPresentations[PMOSMaxSongPresentations];
 } PMOSPage;
 typedef struct PMOSSession PMOSSession;
 typedef struct {int song, dest, element, visible; char error[384]; int checkpoint; char difficulty[96]; int challenge;
