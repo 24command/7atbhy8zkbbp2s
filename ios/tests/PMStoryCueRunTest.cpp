@@ -26,7 +26,7 @@ void diagf(const char *, const char *) { assert(false); }
 void PMDoorAbandon() {}
 void PMDoorCancelPending() {}
 void PMDoorFinish(bool) {}
-bool PMDoorFinishTerminal(){return true;}
+bool PMDoorFinishTerminal(){assert(false);return false;}
 bool PMUnlockMediaBusy() { return false; }
 #include "../PhiMod/Sources/PMDoorGameplay.inc"
 pmstory::Timeline timeline;
@@ -36,6 +36,7 @@ void ended() { ++ends; }
 }
 
 int main() {
+    settleDoorTerminal(nullptr,nullptr,false); // Unbound cues cannot complete a terminal challenge.
     assert(!timeline.add(NAN, 1, true, true, true));
     assert(!timeline.add(0, INFINITY, true, true, true));
     assert(!timeline.add(1, 0, true, true, true));
