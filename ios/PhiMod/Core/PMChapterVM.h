@@ -115,7 +115,7 @@ typedef struct {
    cover is a local PNG basename (host still enforces filesystem/symlink safety).
    Text tables require mode; all other fields are optional. normal means the
    actual native value, never another field/song or a synthesized replacement.
-   interval defaults to .05 seconds; supplied values must be finite in (0,600].
+   interval defaults to .08 seconds; supplied values must be finite in (0,600].
    The host interprets text/characters only for the selected mode. */
 enum { PMOSMaxSongPresentations = 32, PMOSPresentationMaxInterval = 600 };
 typedef enum {

@@ -107,7 +107,8 @@ Options options(NSDictionary *dict){
         else if([mode isEqualToString:@"scramble"])text.mode=presentation::Mode::scramble;
         else need(false,"detail: unknown text mode");
         NSString *base=stringOption(value,@"text"),*alphabet=stringOption(value,@"characters");
-        if(text.mode==presentation::Mode::custom)need(base!=nil,"detail: custom mode requires text");
+        // Missing custom content preserves this native field; explicit empty string remains a valid override.
+        if(text.mode==presentation::Mode::custom && !base)text.mode=presentation::Mode::normal;
         text.base=(base?:@"").UTF8String;
         text.length=characters(base).size();
         if(value[@"interval"]){

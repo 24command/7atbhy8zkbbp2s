@@ -68,6 +68,7 @@ class DetailPresentation(unittest.TestCase):
         self.assertIn('entry->byteCount=presentation::originalByteCounts[i]', SOURCE)
         self.assertNotIn('UnityEngine","Random"', SOURCE)
         self.assertIn('originalInterval = 0.08', HELPER)
+        self.assertIn('Mode::custom && !base)text.mode=presentation::Mode::normal', SOURCE)
 
     def test_no_gameplay_or_overlay_writes(self):
         for name in ('songsName', 'composer', 'charter', 'difficulty', 'levels', 'records', 'songInfo'):

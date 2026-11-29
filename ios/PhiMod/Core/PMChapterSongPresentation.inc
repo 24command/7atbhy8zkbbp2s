@@ -14,7 +14,7 @@ static void songPresentationString(lua_State *L, int index, const char *field,
 }
 
 static void songPresentationText(lua_State *L, int index, PMOSPresentationText *out) {
-    out->interval = .05;
+    out->interval = .08;
     if (lua_type(L, index) == LUA_TSTRING) {
         out->mode = PMOSPresentationCustom;
         songPresentationString(L, index, "text", out->text, sizeof(out->text), 1);

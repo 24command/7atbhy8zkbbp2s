@@ -58,14 +58,14 @@ static void defaults(void) {
     assert(v->hasTitle && v->title.mode == PMOSPresentationNormal && !v->title.hasText);
     assert(v->hasComposer && v->composer.mode == PMOSPresentationCustom && !v->composer.hasText);
     assert(v->hasCharter && v->charter.mode == PMOSPresentationScramble);
-    assert(v->title.interval == .05 && v->composer.interval == .05 && v->charter.interval == .05);
+    assert(v->title.interval == .08 && v->composer.interval == .08 && v->charter.interval == .08);
     assert(!v->charter.hasInterval && !v->charter.hasCharacters && !v->charter.hasText);
     assert(v->hasDifficultyText && !v->difficultyText[0]);
     assert(v->hasShowAT && !v->showAT);
     accepts("songPresentation{song=1,title='',composer='作曲',charter='谱师',showAT=true}");
     v = &page.songPresentations[0];
     assert(v->hasTitle && v->title.mode == PMOSPresentationCustom && v->title.hasText);
-    assert(!v->title.text[0] && !v->title.hasInterval && v->title.interval == .05);
+    assert(!v->title.text[0] && !v->title.hasInterval && v->title.interval == .08);
     assert(!strcmp(v->composer.text, "作曲") && !strcmp(v->charter.text, "谱师"));
     assert(v->hasShowAT && v->showAT);
 }
