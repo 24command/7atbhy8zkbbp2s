@@ -300,6 +300,8 @@ void onDestroy(P self,P mi){
  pmnativeblackplay::levelDestroyed(R(),self);
  if(currentLevel && self!=currentLevel){orig<VoidFn>(h::levelDestroy)(self,mi);return;}
  if(self==currentLevel)songinterruption::gameplay.end(); // Only this scene may retire UI/pending.
+ // Release OS HUD handles before unrelated cleanup can fail. Never restore Text.
+ pmcontent::endGameplayPresentation(R());
  currentLevel=nullptr;
  pauseLockedDoor=nullptr;
  lostDoorProgress=nullptr;
@@ -540,6 +542,8 @@ void onJudgeUpdate(P self,P mi){
  try{auto &r=R();P progressControl=r.get<P>(self,"progressControl");if(heartbeat)logProgressSnapshot(r,progressControl,"JudgeControl.Update",count);tickGameplay(r,progressControl,"JudgeControl.Update");}
  catch(const std::exception&e){lastError=std::string("JudgeControl.Update: ")+e.what();diagf("JudgeControl.Update failed: %s",e.what());}
  try{auto&r=R();pmfeatures::tick(r,r.get<P>(self,"progressControl"));}catch(const std::exception&e){static std::string previous;if(previous!=e.what()){previous=e.what();diagf("Visual feature tick failed: %s",e.what());}}
+ // Text-only OS policy runs after feature/shader-associated HUD writers.
+ pmcontent::gameplayPresentationFrame(R());
 }
 void onAddressableAudioUpdate(P self,P mi){
  if(songinterruption::tick(songinterruption::Entry::Audio,self))return;

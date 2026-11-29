@@ -35,6 +35,12 @@ void difficultyResultLabel(pmbridge::Runtime&,void*iterator);
 void difficultyTransitionLabel(pmbridge::Runtime&,void*selector);
 void difficultyIntro(pmbridge::Runtime&,void*level);
 void difficultyGameplayLabel(pmbridge::Runtime&,void*progress);
+// Main-thread immutable per-chart plans. Survive selector unload for Retry/nextSongs;
+// replaced on chapter entry, revision-gated at levelBegin, no song-record mutation.
+void setGameplayPresentations(NSDictionary *rows);
+void gameplayPresentationFrame(pmbridge::Runtime&) noexcept;
+// Owned LevelControl teardown, independently of feature cleanup failures.
+void endGameplayPresentation(pmbridge::Runtime&) noexcept;
 void restoreSelectorRowVisibility(pmbridge::Runtime&,void*selector);
 void invalidateSelectorRow(void*item);
 void selectorDifficultyUI(pmbridge::Runtime&,void*selector);

@@ -209,6 +209,73 @@ static void capacitiesAndDuplicates(void) {
     rejects("songPresentation{song=1};unknownFunction()", "nil value");
 }
 
+static void gameplay(void) {
+    accepts("songPresentation{song=1}");
+    assert(!page.songPresentations[0].hasGameplay);
+    accepts("songPresentation{song=1,gameplay={}}");
+    const PMOSSongPresentation *v=&page.songPresentations[0];
+    assert(v->hasGameplay && !v->gameplay.hasTitle && !v->gameplay.hasDifficulty);
+    assert(v->gameplay.title.mode==PMOSPresentationNormal && v->gameplay.difficulty.mode==PMOSPresentationNormal);
+    accepts("songPresentation{song=1,title='detail only',difficultyText='SP',"
+            "gameplay={title='normal',difficulty={mode='question'}}}");
+    v=&page.songPresentations[0];
+    assert(v->gameplay.hasTitle && v->gameplay.hasDifficulty);
+    assert(v->gameplay.title.mode==PMOSPresentationNormal && v->gameplay.difficulty.mode==PMOSPresentationQuestion);
+    assert(!strcmp(v->title.text,"detail only") && !strcmp(v->difficultyText,"SP"));
+    accepts("songPresentation{song=1,gameplay={title={mode='scramble',characters='あ👩‍💻é',interval=.12},difficulty='hidden'}}");
+    v=&page.songPresentations[0];
+    assert(v->gameplay.title.mode==PMOSPresentationScramble && v->gameplay.title.hasCharacters);
+    assert(!strcmp(v->gameplay.title.characters,"あ👩‍💻é") && v->gameplay.title.interval==.12);
+    assert(v->gameplay.difficulty.mode==PMOSPresentationHidden && !v->hasDifficultyText);
+    saved=page;
+    accepts("songPresentation{song=1,gameplay={difficulty='scramble'}};songPresentation{song=2,gameplay={title='hidden'}}");
+    v=&page.songPresentations[0];
+    assert(!v->gameplay.hasTitle && !v->gameplay.difficulty.hasCharacters);
+    assert(v->gameplay.difficulty.interval==.08 && !v->gameplay.difficulty.hasInterval);
+    assert(!strcmp(saved.songPresentations[0].gameplay.title.characters,"あ👩‍💻é"));
+    accepts("songPresentation{song=1,gameplay={title={mode='scramble',interval=600},difficulty={mode='normal'}}}");
+    badField("gameplay=false", "gameplay expects a table");
+    badField("gameplay='normal'", "gameplay expects a table");
+    badField("gameplay={composer='hidden'}", "unknown songPresentation gameplay field");
+    badField("gameplay={[1]='hidden'}", "must be a string");
+    badField("gameplay={title=true}", "mode string or table");
+    badField("gameplay={title=2}", "mode string or table");
+    badField("gameplay={title={}}", "table requires mode");
+    badField("gameplay={title='custom'}", "must be normal, hidden, scramble or question");
+    badField("gameplay={difficulty='Normal'}", "must be normal, hidden, scramble or question");
+    badField("gameplay={title={mode=1}}", "must be a string");
+    badField("gameplay={title={mode='hidden',text='x'}}", "unknown songPresentation gameplay text field");
+    badField("gameplay={title={mode='normal',interval=.1}}", "require scramble");
+    badField("gameplay={difficulty={mode='question',characters='ABC'}}", "require scramble");
+    badField("gameplay={title={mode='hidden',characters='ABC'}}", "require scramble");
+    badField("gameplay={title={mode='scramble',interval='0.08'}}", "must be a number");
+    badField("gameplay={title={mode='scramble',interval=false}}", "must be a number");
+    badField("gameplay={title={mode='scramble',interval=0}}", "finite seconds");
+    badField("gameplay={title={mode='scramble',interval=-1}}", "finite seconds");
+    badField("gameplay={title={mode='scramble',interval=601}}", "finite seconds");
+    badField("gameplay={title={mode='scramble',interval=0/0}}", "finite seconds");
+    badField("gameplay={title={mode='scramble',interval=1/0}}", "finite seconds");
+    badField("gameplay={title={mode='scramble',characters=''}}", "empty, oversized or contains NUL");
+    badField("gameplay={title={mode='scramble',characters='A\\0B'}}", "contains NUL");
+    badField("gameplay={title={mode='scramble',characters='\\255'}}", "valid UTF-8");
+    badField("gameplay={title={mode='scramble',characters=(function() local s='' for i=1,1024 do s=s..'a' end return s end)()}}", "oversized");
+    badField("gameplay={title={mode='scramble',characters=true}}", "must be a string");
+    badField("gameplay={title={mode='scramble',[1]='A'}}", "must be a string");
+    // Detail modes stay unchanged: no hidden/question leak into the old schema.
+    badField("title={mode='hidden'}", "normal, custom or scramble");
+    badField("title={mode='question'}", "normal, custom or scramble");
+    rejects("songPresentation{song=1,gameplay={title='hidden'}};songPresentation{song=1}", "duplicate");
+    const char *source="songPresentation{song=1,gameplay={title='hidden'}};"
+        "hotspot{onClick=function() songPresentation{song=2,gameplay={title='question'}} end}";
+    PMOSSession *session=PMOSStart(source,strlen(source),64,&page);
+    assert(session);PMOSAction action;
+    assert(!PMOSClick(session,0,&action) && strstr(action.error,"declarations are closed"));
+    assert(page.songPresentationCount==1 && page.songPresentations[0].gameplay.title.mode==PMOSPresentationHidden);
+    PMOSStop(session);
+    accepts("songPresentation{song=1}");
+    assert(!page.songPresentations[0].hasGameplay && !page.songPresentations[0].gameplay.hasTitle);
+}
+
 static int commits;
 static int commit(void *context, const PMOSProgressChange *changes, size_t count) {
     (void)context;
@@ -250,6 +317,7 @@ int main(void) {
     utf8AndPaths();
     capacitiesAndDuplicates();
     declarationOnlyAndIsolation();
+    gameplay();
     printf("PMChapterSongPresentationTest: %u schema checks plus lifecycle/transaction checks passed\n", checks);
     return 0;
 }

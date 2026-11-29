@@ -119,7 +119,8 @@ typedef struct {
    The host interprets text/characters only for the selected mode. */
 enum { PMOSMaxSongPresentations = 32, PMOSPresentationMaxInterval = 600 };
 typedef enum {
-    PMOSPresentationNormal, PMOSPresentationCustom, PMOSPresentationScramble
+    PMOSPresentationNormal, PMOSPresentationCustom, PMOSPresentationScramble,
+    PMOSPresentationHidden, PMOSPresentationQuestion
 } PMOSPresentationMode;
 typedef struct {
     PMOSPresentationMode mode;
@@ -127,6 +128,13 @@ typedef struct {
     double interval;
     int hasText, hasCharacters, hasInterval;
 } PMOSPresentationText;
+/* Independent gameplay Text policy. Missing fields/normal are a complete bypass.
+   Only normal/hidden/scramble/question are accepted; text/custom are not.
+   characters/interval are allowed only with scramble; question displays "?". */
+typedef struct {
+    PMOSPresentationText title, difficulty;
+    int hasTitle, hasDifficulty;
+} PMOSGameplayPresentation;
 typedef enum { PMOSPresentationNative, PMOSPresentationBlack } PMOSPresentationStyle;
 typedef enum { PMOSPresentationBefore, PMOSPresentationCovered } PMOSPresentationLoad;
 typedef struct {
@@ -146,8 +154,9 @@ typedef struct {
     char difficultyText[256];
     int showAT;
     PMOSPresentationTransition transition;
+    PMOSGameplayPresentation gameplay;
     int hasDifficulty, hasCover, hasTitle, hasComposer, hasCharter;
-    int hasDifficultyText, hasShowAT, hasTransition;
+    int hasDifficultyText, hasShowAT, hasTransition, hasGameplay;
 } PMOSSongPresentation;
 enum { PMOSMaxChallengeIntro = 4, PMOSMaxChallengeNextSongs = 2, PMOSMaxChallengeReplays = 8 };
 typedef struct { int song; char difficulty[96]; } PMOSChallengeSong;

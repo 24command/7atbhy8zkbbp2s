@@ -4,7 +4,7 @@
 #import "PMChapterArt.h"
 #import "../Core/PMChapterVM.h"
 static inline NSDictionary *PMOSTextPresentation(const PMOSPresentationText &text){
- NSString *mode=text.mode==PMOSPresentationCustom?@"custom":text.mode==PMOSPresentationScramble?@"scramble":@"normal";
+ NSString *mode=text.mode==PMOSPresentationCustom?@"custom":text.mode==PMOSPresentationScramble?@"scramble":text.mode==PMOSPresentationHidden?@"hidden":text.mode==PMOSPresentationQuestion?@"question":@"normal";
  NSMutableDictionary *d=[@{@"mode":mode} mutableCopy];
  if(text.hasText)d[@"text"]=@(text.text);
  if(text.hasCharacters)d[@"characters"]=@(text.characters);
@@ -33,6 +33,12 @@ static inline NSDictionary *PMOSSongPresentationConfig(const PMOSSongPresentatio
  if(spec.hasCharter)d[@"charter"]=PMOSTextPresentation(spec.charter);
  if(spec.hasDifficultyText)d[@"difficultyText"]=@(spec.difficultyText);
  if(spec.hasShowAT)d[@"showAT"]=@(spec.showAT!=0);
+ if(spec.hasGameplay){
+  NSMutableDictionary *gameplay=[NSMutableDictionary dictionary];
+  if(spec.gameplay.hasTitle)gameplay[@"title"]=PMOSTextPresentation(spec.gameplay.title);
+  if(spec.gameplay.hasDifficulty)gameplay[@"difficulty"]=PMOSTextPresentation(spec.gameplay.difficulty);
+  d[@"gameplay"]=[gameplay copy];
+ }
  if(spec.hasTransition)d[@"transition"]=@{@"style":spec.transition.style==PMOSPresentationBlack?@"black":@"native",
     @"load":spec.transition.load==PMOSPresentationCovered?@"covered":@"before",@"waitReady":@(spec.transition.waitReady!=0)};
  return [d copy];

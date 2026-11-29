@@ -16,6 +16,12 @@ class CoveredPlay(unittest.TestCase):
   self.assertNotIn('StopAllCoroutines',source)
   self.assertIn('if(p->age>30){cut::cancel(p->ticket);finish(p,false)',source)
   self.assertIn('\"LevelBreak\",{\"System.String\"}',source)
+ def test_scene_value_not_a_boxed_int(self):
+  s=(R/'PMNativeOSBlackPlay.mm').read_text('utf-8')
+  self.assertIn('return sceneHandle(r,r.stat',s)
+  self.assertIn('return sceneHandle(r,r.call',s)
+  self.assertIn('protection failed at ',s)
+  self.assertIn('||p->recovering)return;',s)
  def test_default_native_and_explicit_black_path(self):
   s=(R/'PMNativeOSCoordinator.mm').read_text('utf-8')
   self.assertIn('else started=scene::play',s)

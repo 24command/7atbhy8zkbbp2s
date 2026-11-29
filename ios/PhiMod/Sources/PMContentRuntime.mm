@@ -11,6 +11,8 @@
 #include "../Core/PMCachedRPETrack.hpp"
 #include "../Core/PMCoverGeometry.hpp"
 #include "PMContentRuntime.hpp"
+#include "PMNativeOSGameplayPresentation.hpp"
+#import "PMNativeOSMojibake.h"
 #include "PMUnlockRuntime.hpp"
 #import "PMUnlockMedia.h"
 #include "PMRuntimeFeatures.hpp"
@@ -680,7 +682,7 @@ static void beginChapterOS(Runtime&r,P selector){
  };
  if(PMStorySequenceSelectorReady(key,launch)){pmnativecoordinator::abortSelectorEntry(r);return;}
  if([PMContentStore.shared hasChapterScript:key])pmnativecoordinator::ready(r,selector,key);
- else pmnativecoordinator::abortSelectorEntry(r);
+ else {setGameplayPresentations(nil);pmnativecoordinator::abortSelectorEntry(r);}
 }
 void selectorSceneLoaded(Runtime &r,int handle){
  if(pendingSong.length || !pmstorysequence::handoff.holds(nil))return;
@@ -1106,11 +1108,13 @@ static BOOL startCheckpointSong(Runtime &r,P selector,NSString *chapter,NSString
 #include "PMNativeOSRows.inc"
 namespace pmcontent {
 
+#include "PMGameplayPresentationRuntime.inc"
 void levelBegin(Runtime&r){
+ clearGameplayPresentation(r); // Retire prior handles even if native launch preparation fails.
  // Native Retry also enters here for levels that never qualify for door binding.
  PMStorySequenceDiscardHandoff();
- difficultyLabeledID=nil;playing=true;levelID=gameplayChartID(r);lastCustom=levelID.length>0;if(chapterSelectorRoot){r.gchandle_free(chapterSelectorRoot);chapterSelectorRoot=0;}selectorLoadingEnd(r,true);}
-void levelEnd(Runtime&r){clearDifficultyPager(r);playing=false;levelID=nil;lastCustom=false;pendingSong=nil;if(chapterSelectorRoot){r.gchandle_free(chapterSelectorRoot);chapterSelectorRoot=0;}clearVisuals(r);}
+ difficultyLabeledID=nil;playing=true;levelID=gameplayChartID(r);lastCustom=levelID.length>0;if(chapterSelectorRoot){r.gchandle_free(chapterSelectorRoot);chapterSelectorRoot=0;}selectorLoadingEnd(r,true);beginGameplayPresentation(r);}
+void levelEnd(Runtime&r){clearGameplayPresentation(r);clearDifficultyPager(r);playing=false;levelID=nil;lastCustom=false;pendingSong=nil;if(chapterSelectorRoot){r.gchandle_free(chapterSelectorRoot);chapterSelectorRoot=0;}clearVisuals(r);}
 bool assetConstructor(Runtime&r,P self,P key){NSString*kind=nil,*identifier=keyID(r.string(key),&kind);if(!identifier)return false;r.put(self,"key",key);r.put(self,"refCount",1);
  if(loadingSelector&&!completingSelectorAsset&&!playing&&selectorSongIDs.count(identifier.UTF8String)&&([kind isEqualToString:@"image"]||[kind isEqualToString:@"music"])){
   auto cached=assets.find(r.string(key).UTF8String);
@@ -1181,7 +1185,11 @@ static void applyExactLevelInfo(Runtime &r,NSString *id,NSDictionary *custom,P i
 }
 void ensureVisualChart(Runtime&r){NSString*actual=gameplayChartID(r);if(actual&&[actual isEqualToString:levelID]&&currentChart)return;levelID=actual;lastCustom=actual.length>0;currentChart=nil;if(!actual)return;NSString*path=[[PMContentStore.shared asset:levelID]stringByAppendingPathComponent:@"chart.json"];NSData*d=[NSData dataWithContentsOfFile:path];currentChart=d?[NSJSONSerialization JSONObjectWithData:d options:0 error:nil]:nil;if(!currentChart)throw std::runtime_error("Custom visual chart missing");resourceSubdir=@"";for(NSDictionary*s in [PMContentStore.shared snapshot][@"songs"])if([s[@"id"]isEqualToString:levelID])resourceSubdir=s[@"resourceRoot"] ?: @"";}
 void beforeChart(Runtime&r,P level){beforeInformation(r,level);}
-void afterChart(Runtime&r,P level){clearHud(r);if(!currentChart)return;hudLevel=r.gchandle_new(level,false);
+void afterChart(Runtime&r,P level){
+ for(auto &slot:gameplayTextSlots)releaseGameplayText(r,slot);
+ clearHud(r);
+ if(!currentChart&&!gameplayTextSlots[0].text.ownsText()&&!gameplayTextSlots[1].text.ownsText())return;
+ hudLevel=r.gchandle_new(level,false);if(!currentChart)return;
  // Match Android's zOrder/index ranking instead of treating zOrder as a
  // native sortingOrder offset (negative values otherwise fall behind BG).
  NSArray*sourceLines=currentChart[@"judgeLineList"];std::vector<int>ordered;
@@ -1551,6 +1559,8 @@ void recoverSourceNotes(Runtime&r,P manager){
 }
 
 void visuals(Runtime&r,P progress){
+ // Last text writer even when attachUI branches continue/return or visual work fails.
+ struct GameplayTextTail{Runtime&r;~GameplayTextTail(){gameplayPresentationFrame(r);}} gameplayTextTail{r};
  difficultyGameplayLabel(r,progress);
  storyFrameCamera=nullptr;storyFrameWidth=0;
  if(!currentChart)return;

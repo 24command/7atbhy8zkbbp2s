@@ -57,6 +57,65 @@ static void songPresentationText(lua_State *L, int index, PMOSPresentationText *
     if (!hasMode) luaL_error(L, "songPresentation text table requires mode");
 }
 
+static PMOSPresentationMode songGameplayMode(lua_State *L, int index) {
+    char mode[16];
+    songPresentationString(L, index, "gameplay mode", mode, sizeof(mode), 0);
+    if (!strcmp(mode, "normal")) return PMOSPresentationNormal;
+    if (!strcmp(mode, "hidden")) return PMOSPresentationHidden;
+    if (!strcmp(mode, "scramble")) return PMOSPresentationScramble;
+    if (!strcmp(mode, "question")) return PMOSPresentationQuestion;
+    luaL_error(L, "songPresentation gameplay mode must be normal, hidden, scramble or question");
+    return PMOSPresentationNormal;
+}
+
+static void songGameplayText(lua_State *L, int index, PMOSPresentationText *out) {
+    out->interval = .08;
+    if (lua_type(L, index) == LUA_TSTRING) {
+        out->mode = songGameplayMode(L, index);
+        return;
+    }
+    if (!lua_istable(L, index)) luaL_error(L, "songPresentation gameplay text expects a mode string or table");
+    index = lua_absindex(L, index);
+    int hasMode = 0;
+    lua_pushnil(L);
+    while (lua_next(L, index)) {
+        char key[32];
+        songPresentationString(L, -2, "gameplay text field name", key, sizeof(key), 0);
+        if (!strcmp(key, "mode")) {
+            out->mode = songGameplayMode(L, -1); hasMode = 1;
+        } else if (!strcmp(key, "characters")) {
+            songPresentationString(L, -1, key, out->characters, sizeof(out->characters), 0);
+            out->hasCharacters = 1;
+        } else if (!strcmp(key, "interval")) {
+            if (lua_type(L, -1) != LUA_TNUMBER) luaL_error(L, "songPresentation gameplay interval must be a number");
+            double value = lua_tonumber(L, -1);
+            if (!isfinite(value) || value <= 0 || value > PMOSPresentationMaxInterval)
+                luaL_error(L, "songPresentation gameplay interval must be finite seconds in (0,600]");
+            out->interval = value; out->hasInterval = 1;
+        } else luaL_error(L, "unknown songPresentation gameplay text field: %s", key);
+        lua_pop(L, 1);
+    }
+    if (!hasMode) luaL_error(L, "songPresentation gameplay text table requires mode");
+    if (out->mode != PMOSPresentationScramble && (out->hasCharacters || out->hasInterval))
+        luaL_error(L, "songPresentation gameplay characters/interval require scramble");
+}
+
+static void songGameplay(lua_State *L, int index, PMOSGameplayPresentation *out) {
+    if (!lua_istable(L, index)) luaL_error(L, "songPresentation gameplay expects a table");
+    index = lua_absindex(L, index);
+    lua_pushnil(L);
+    while (lua_next(L, index)) {
+        char key[32];
+        songPresentationString(L, -2, "gameplay field name", key, sizeof(key), 0);
+        if (!strcmp(key, "title")) {
+            songGameplayText(L, -1, &out->title); out->hasTitle = 1;
+        } else if (!strcmp(key, "difficulty")) {
+            songGameplayText(L, -1, &out->difficulty); out->hasDifficulty = 1;
+        } else luaL_error(L, "unknown songPresentation gameplay field: %s", key);
+        lua_pop(L, 1);
+    }
+}
+
 static void songPresentationTransition(lua_State *L, int index, PMOSPresentationTransition *out) {
     if (!lua_istable(L, index)) luaL_error(L, "songPresentation transition expects a table");
     index = lua_absindex(L, index);
@@ -140,6 +199,9 @@ static int declareSongPresentation(lua_State *L) {
             if (!lua_isboolean(L, -1)) return luaL_error(L, "songPresentation showAT must be boolean");
             value.showAT = lua_toboolean(L, -1);
             value.hasShowAT = 1;
+        } else if (!strcmp(key, "gameplay")) {
+            songGameplay(L, -1, &value.gameplay);
+            value.hasGameplay = 1;
         } else if (!strcmp(key, "transition")) {
             songPresentationTransition(L, -1, &value.transition);
             value.hasTransition = 1;

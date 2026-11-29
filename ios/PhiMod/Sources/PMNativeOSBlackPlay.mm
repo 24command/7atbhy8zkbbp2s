@@ -30,8 +30,8 @@ struct Run {
 std::shared_ptr<Run> current;
 template<class F> bool attempt(F work){@try{try{work();return true;}catch(const std::exception&e){PMDiagnosticsWrite(e.what());}}@catch(NSException*e){PMDiagnosticsWrite(e.reason.UTF8String);}return false;}
 void require(bool yes,const char*why){if(!yes)throw std::runtime_error(why);}
-int activeScene(Runtime&r){return r.unbox<int>(r.stat(r.type("UnityEngine.SceneManagement","SceneManager"),"GetActiveScene"));}
-int objectScene(Runtime&r,P object){return r.unbox<int>(r.call(r.call(object,"get_gameObject"),"get_scene"));}
+int activeScene(Runtime&r){return sceneHandle(r,r.stat(r.type("UnityEngine.SceneManagement","SceneManager"),"GetActiveScene"));}
+int objectScene(Runtime&r,P object){return sceneHandle(r,r.call(r.call(object,"get_gameObject"),"get_scene"));}
 int sceneIndex(Runtime&r,int handle){return r.unbox<int>(r.stat(r.type("UnityEngine.SceneManagement","Scene"),"GetBuildIndexInternal",{"System.Int32"},{&handle}));}
 void flag(Runtime&r,P object,const char*method,bool value){r.call(object,method,{"System.Boolean"},{&value});}
 bool load(Runtime&r,int index){
@@ -160,16 +160,31 @@ bool begin(Runtime&r,void*prefab,void*info,bool covered,bool wait,Arm arm,Finish
  dispatch_source_set_timer(p->clock,DISPATCH_TIME_NOW,NSEC_PER_SEC/60,NSEC_PER_MSEC*2);
  std::weak_ptr<Run> weak=p;dispatch_source_set_event_handler(p->clock,^{if(auto owner=weak.lock())tick(owner);});dispatch_resume(p->clock);return true;
 }
-void levelAwake(Runtime&r,void*level){auto p=current;if(!p||p->requested==false||&p->r!=&r||p->acquired)return;
+void levelAwake(Runtime&r,void*level){auto p=current;if(!p||p->requested==false||&p->r!=&r||p->acquired||p->recovering)return;
+ const char *stage="launch identity";
  if(!attempt([&]{
   require(r.get<P>(r.mainGame(),"levelStartInfo")==p->info,"Black play: a different chart arrived");
+  stage="Level scene binding";
   p->level=p->keep(level);p->scene=objectScene(r,level);require(sceneIndex(r,p->scene)==12,"Black play: not the native Level scene");
+  stage="gameplay owners";
   p->progress=p->keep(r.get<P>(level,"progressControl"));p->judge=p->keep(r.get<P>(level,"judgeControl"));
-  p->audio=p->keep(r.get<P>(p->progress,"audioSource"));p->notes=p->keep(r.get<P>(p->judge,"noteUpdateManager"));
+  require(r.alive(p->progress)&&r.alive(p->judge),"Black play: missing gameplay owners");
+  p->audio=p->keep(r.get<P>(p->progress,"audioSource"));
+  p->notes=p->keep(r.get<P>(p->judge,"noteUpdateManager"));
   p->judgeStopped=r.get<bool>(p->judge,"stopJudge");
-  for(int i=0;i<2;++i){p->anim[i]=p->keep(r.get<P>(level,i?"uIAnimator":"gameCanvasAnimator"));p->speed[i]=r.unbox<float>(r.call(p->anim[i],"get_speed"));p->events[i]=r.unbox<bool>(r.call(p->anim[i],"get_fireEvents"));float zero=0;r.call(p->anim[i],"set_speed",{"System.Single"},{&zero});flag(r,p->anim[i],"set_fireEvents",false);}
+  for(int i=0;i<2;++i){
+   stage=i?"UI animator freeze":"game canvas animator freeze";
+   p->anim[i]=p->keep(r.get<P>(level,i?"uIAnimator":"gameCanvasAnimator"));
+   p->speed[i]=r.unbox<float>(r.call(p->anim[i],"get_speed"));p->events[i]=r.unbox<bool>(r.call(p->anim[i],"get_fireEvents"));
+   float zero=0;r.call(p->anim[i],"set_speed",{"System.Single"},{&zero});flag(r,p->anim[i],"set_fireEvents",false);
+  }
+  stage="progress and judgment freeze";
   r.put(p->progress,"isPlaying",false);r.put(p->judge,"stopJudge",true);p->acquired=true;
- }))fail(p,@"无法建立谱面加载保护，已取消此次开始。");
+  PMDiagnosticsWrite("Black play: Level loading protection acquired");
+ })){
+  PMDiagnosticsWrite((std::string("Black play: protection failed at ")+stage).c_str());
+  fail(p,@"无法建立谱面加载保护，已取消此次开始。");
+ }
 }
 void levelInformationReady(Runtime&r,void*level){auto p=current;if(p && &p->r==&r&&p->level==level)p->initialized=true;}
 void levelDestroyed(Runtime&r,void*level){auto p=current;if(p && &p->r==&r&&p->level==level&&!p->recovering)fail(p,@"谱面加载过程中场景已退出。");}

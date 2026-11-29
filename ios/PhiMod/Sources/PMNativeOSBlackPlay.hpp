@@ -1,7 +1,17 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
 namespace pmnativeblackplay {
+// Scene is a managed value type, not System.Int32 even though both are four
+// bytes. Keep the checked Runtime ABI and reject other boxed value types.
+struct SceneValue { int32_t handle; };
+static_assert(sizeof(SceneValue)==4,"stock Unity Scene handle ABI");
+template<class Runtime> int sceneHandle(Runtime &r,void *boxed){
+ if(!boxed || r.object_get_class(boxed)!=r.type("UnityEngine.SceneManagement","Scene"))
+  throw std::runtime_error("Black play: unexpected Unity Scene value");
+ return r.template unbox<SceneValue>(boxed).handle;
+}
 // A scene-arrival event alone is never chart readiness. The host supplies all
 // owned resource gates after native initialization. No input/audio before Done.
 struct Readiness {bool scene=false, chart=false, audio=false, visuals=false, features=false;};

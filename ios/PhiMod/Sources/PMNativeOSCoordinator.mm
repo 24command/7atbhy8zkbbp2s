@@ -504,6 +504,7 @@ void chapterReady(Runtime &r,P owner,bool automaticallyRouted){
      P type=r.type("UnityEngine.SceneManagement","Scene");
      int index=r.unbox<int>(r.stat(type,"GetBuildIndexInternal",{"System.Int32"},{&handle}));
      if(index!=6)return;
+     pmcontent::setGameplayPresentations(nil);
      NSString *path=r.string(r.stat(type,"GetPathInternal",{"System.Int32"},{&handle}));
      navigation.chapterReady(index,path.UTF8String?:"",true,automaticallyRouted);
  });
@@ -551,6 +552,7 @@ void ready(Runtime &r,P owner,NSString *key){
                     bridge.revision==PMContentStore.shared.revision;
  if(bridge.handle && !matches)resetEntryBridge(r);
  if(returning)releaseEntryCover(r);
+ pmcontent::setGameplayPresentations(nil);
  selector=owner;game=&r;chapter=[key copy];
  navigation.chapter(key.UTF8String?:"");
  const auto epoch=++generation,ticket=bridge.ticket;
@@ -573,6 +575,7 @@ void ready(Runtime &r,P owner,NSString *key){
    PMOSShowLoadError([reason stringByAppendingString:@"\n修正文件后可点击 OS 按钮重新加载。"]);
    return;
   }
+  pmcontent::setGameplayPresentations(p.bySong);
   program=p;revision=libraryRevision;lifeTier=p.selectedLifeTier;gated=p.listSwitchHidden;mode=Mode::list;
   if(toggle::bind(*game,owner,key.UTF8String))toggle::show(*game,gated?toggle::Face::Hidden:toggle::Face::List,!gated);
   if(retryOS || (!returning && wantsOSHome(p,key)))requestedEntry=epoch;
