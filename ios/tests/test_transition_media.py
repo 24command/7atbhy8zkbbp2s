@@ -56,6 +56,18 @@ class HeldTransitionTests(unittest.TestCase):
             self.assertEqual(legacy.count(old), 1, 'missing/ambiguous PMA integration: ' + old)
             legacy = legacy.replace(old, new, 1)
 
+        # Project the explicit default (skippable=True) onto the same legacy
+        # baseline. Match every policy guard exactly; do not bless a new hash.
+        for current, default in (
+            ('BOOL strict, skippable;', 'BOOL strict;'),
+            (' if(!self.skippable)return;\n', ''),
+            ('!self.skippable ? @"Animation unavailable" : ', ''),
+            ('title,NO,YES,completion', 'title,NO,completion'),
+            ('BOOL strict,BOOL skippable,void(^completion)', 'BOOL strict,void(^completion)'),
+            ('v.skippable=skippable;v.strict=strict;', 'v.strict=strict;'),
+            ('skip.hidden=!skippable;skip.userInteractionEnabled=skippable;', ''),
+        ):
+            replace_once(current, default)
         replace_once('#include "PMNativeOSFrameSequence.hpp"\n', '')
         replace_once('#include "PMNativeOSFrameSequencePlayback.hpp"\n', '')
         # Explicit delimiters exclude new PMA helpers only, never a legacy method.
