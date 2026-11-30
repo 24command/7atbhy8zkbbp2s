@@ -28,10 +28,10 @@ NS_ASSUME_NONNULL_BEGIN
 // inactive/suspended/backgrounded. New page => new elapsed clock (usually zero).
 // Repeating the same screen does nothing, even if time differs.
 // start is page-relative; duration=0 means natural end (or indefinite loop).
-// Late page cues seek by elapsed time; newer expired/failed cues silence the
-// channel. Across pages only a currently due page BGM of the same src AND introSrc continues
-// without seeking; new volume/loop apply, deadline is NEW page start+duration.
-// A future/absent BGM stops the old one. Effects never carry across pages.
+// At first activation, BGM authored at start=0 begins at sample zero even if
+// the page clock ran under a reveal cover. All event times/deadlines and other
+// late cues remain page-relative. Each new page retires BOTH channels, including
+// an identical BGM pair. Holding/returning to the same page is not a new visit.
 - (void)activateScreen:(NSInteger)screen time:(NSTimeInterval)time;
 - (void)tickAt:(NSTimeInterval)time active:(BOOL)active;
 // Call exactly for accepted input. IDs must be nonzero, strictly increasing over

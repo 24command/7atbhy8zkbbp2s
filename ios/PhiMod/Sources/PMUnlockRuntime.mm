@@ -28,12 +28,12 @@ namespace { PMUnlockProgress*progress=nil; Runtime*runtime=nullptr; NSMutableSet
 uint32_t resultOwner=0;void(^resultResume)(BOOL)=nil;
 bool mediaAudioOwned=false,previousAudioPause=false;float previousAudioVolume=1;
 void restoreMediaAudio(){if(!mediaAudioOwned||!runtime)return;mediaAudioOwned=false;auto&r=*runtime;P listener=r.type("UnityEngine","AudioListener");r.stat(listener,"set_pause",{"System.Boolean"},{&previousAudioPause});r.stat(listener,"set_volume",{"System.Single"},{&previousAudioVolume});}
-BOOL presentMedia(NSString*path,NSString*cover,NSString*title,void(^done)(BOOL),bool strict=false){
+BOOL presentMedia(NSString*path,NSString*cover,NSString*title,void(^done)(BOOL),bool strict=false,bool skippable=true){
  if(!runtime||PMUnlockMediaBusy())return NO;
  auto&r=*runtime;P listener=r.type("UnityEngine","AudioListener");
  bool wasOwned=mediaAudioOwned;if(!wasOwned){previousAudioPause=r.unbox<bool>(r.stat(listener,"get_pause"));previousAudioVolume=r.unbox<float>(r.stat(listener,"get_volume"));mediaAudioOwned=true;}
  bool paused=true;float muted=0;r.stat(listener,"set_pause",{"System.Boolean"},{&paused});r.stat(listener,"set_volume",{"System.Single"},{&muted});
- BOOL shown=PMPresentUnlockMediaWithPolicy(path,cover,title,strict,^(BOOL completed){@try{if(done)done(completed);}@finally{if(!PMUnlockMediaBusy()&&(!completed||!pending.count||(!menuActive&&!resultResume)))restoreMediaAudio();}});
+ BOOL shown=PMPresentUnlockMediaWithPolicy(path,cover,title,strict,skippable,^(BOOL completed){@try{if(done)done(completed);}@finally{if(!PMUnlockMediaBusy()&&(!completed||!pending.count||(!menuActive&&!resultResume)))restoreMediaAudio();}});
  if(!shown&&!wasOwned)restoreMediaAudio();return shown;
 }
 void logf(const char*fmt,...){char b[768];va_list a;va_start(a,fmt);vsnprintf(b,sizeof(b),fmt,a);va_end(a);PMDiagnosticsWrite(b);}
@@ -213,13 +213,13 @@ bool courseMemberOpen(Runtime &r,NSString *group,NSDictionary *chart,bool persis
  // The queue resolves a chart ID, not the selector's current AT binding.
  return !chapterBlocked(r,group,chart,persist) && (!chart || opened(r,chart[@"id"],persist));
 }
-bool playChapterStoryMedia(NSString *path, NSString *cover, NSString *title, void (^done)(BOOL),bool strict) {
+bool playChapterStoryMedia(NSString *path, NSString *cover, NSString *title, void (^done)(BOOL),bool strict,bool skippable) {
  if (!NSThread.isMainThread) return false;
  return presentMedia(path,cover,title,^(BOOL completed){
   // Restore the selector before done starts the next movie or launches a song.
   restoreMediaAudio();
   if(done)done(completed);
- },strict);
+ },strict,skippable);
 }
 NSString*coverPath(Runtime&r,NSString*identifier,bool persist){
  NSString*folder=[PMContentStore.shared coverFolder:identifier];NSDictionary*subject=entity(identifier);NSString*variant=@"image";

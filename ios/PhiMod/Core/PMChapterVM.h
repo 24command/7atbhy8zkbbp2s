@@ -245,7 +245,7 @@ typedef struct {int nodes,screens;double aspect;char names[PMOSMaxScreens][PMOSS
     int cueCount; PMOSChallengeCue cues[PMOSMaxChallengeCues];
     int challengeCount; PMOSChallenge challenges[PMOSMaxChallenges];
     /* onEnterMovie accepts local .mp4 or .pma sequence basenames. */
-    char entryMovieKey[65],entryMovieName[256]; int entryMovieSeen;
+    char entryMovieKey[65],entryMovieName[256]; int entryMovieSeen, entryMovieNoSkip; /* opt-in per entry; zero retains Skip */
     char chapterCover[256]; /* Last chapterCover(stillBasename) during declaration; empty = configured art. */
     int nativePhase; /* 1 by default, or 2 for nativeChapter(9, 2). */
     /* Scan in declaration order for when == PMOSUnlockEnter && !seen. seen is

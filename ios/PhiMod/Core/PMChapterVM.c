@@ -162,6 +162,9 @@ static int onEnterMovie(lua_State *L) {
         memcpy(page->entryMovieName,name,n+1);
     }
     lua_pop(L,1);
+    lua_getfield(L,1,"skippable");
+    if (!lua_isnil(L,-1) && !lua_isboolean(L,-1)) return luaL_error(L,"onEnterMovie skippable expects boolean");
+    page->entryMovieNoSkip=lua_isboolean(L,-1) && !lua_toboolean(L,-1); lua_pop(L,1);
     page->entryMovieSeen=readProgress(L,session(L),page->entryMovieKey)!=0;
     return 0;
 }

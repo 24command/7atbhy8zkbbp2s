@@ -2,7 +2,7 @@
 #import <UIKit/UIKit.h>
 // Completion YES means completed or explicitly skipped; NO means scene cancellation.
 BOOL PMPresentUnlockMedia(NSString *path, NSString *cover, NSString *title, void (^completion)(BOOL));
-BOOL PMPresentUnlockMediaWithPolicy(NSString *path,NSString *cover,NSString *title,BOOL strict,void (^completion)(BOOL));
+BOOL PMPresentUnlockMediaWithPolicy(NSString *path,NSString *cover,NSString *title,BOOL strict,BOOL skippable,void (^completion)(BOOL));
 // Off-main metadata validation only; returns NO for invalid/missing PMA manifests.
 // The presenter still validates and decodes frame zero before enabling Skip.
 BOOL PMUnlockFrameSequenceMetadata(NSString *path, double *seconds);

@@ -75,6 +75,7 @@ void gameplayPresentationFrame(Runtime&r) noexcept {
  if(!playing || (!gameplayTextSlots[0].text.ownsText()&&!gameplayTextSlots[1].text.ownsText()))return;
  double elapsed=0;
  if(!gameplayPresentationClock.advance(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(),elapsed))return;
+ // Both HUD labels use the card TITLE byte window, not its artist/charter window.
  const char *fields[]={"songsName","songsLevel"};
  for(size_t i=0;i<2;++i){auto &slot=gameplayTextSlots[i];
   if(!slot.text.ownsText()||slot.failed)continue;
@@ -103,14 +104,14 @@ void gameplayPresentationFrame(Runtime&r) noexcept {
     // A replacement HUD must receive a value even inside the redraw interval.
     if(!slot.display && animation.started){
      NSString *value=[NSString stringWithUTF8String:animation.shown.c_str()];
-     slot.display=animation.original?PMOSMojibake(value,pmnativedetail::presentation::originalByteCounts[i]):value;
+     slot.display=animation.original?PMOSMojibake(value,pmnativedetail::presentation::originalByteCounts[0]):value;
     }
    }
    auto &animation=slot.text.animation;
    if(slot.text.render(elapsed)){
     NSString *value=[NSString stringWithUTF8String:animation.shown.c_str()];
     slot.display=(slot.text.mode==pmnativegameplay::Mode::scramble&&animation.original)?
-     PMOSMojibake(value,pmnativedetail::presentation::originalByteCounts[i]):value;
+     PMOSMojibake(value,pmnativedetail::presentation::originalByteCounts[0]):value;
    }
    if(!slot.display)continue;
    // Render the configured mode on the native node (also between redraws).

@@ -31,7 +31,7 @@ static void lateAndExpired() {
     Timeline natural({page(1,"a",Channel::Effect)});
     natural.activate(1,11); assert(natural.slot(1).cue==-1);
     Timeline loop({page(1,"a",Channel::BGM,0,0,true,3)});
-    loop.activate(1,11); near(loop.position(0),2);
+    loop.activate(1,11); near(loop.position(0),0);
 }
 static void orderAndChannels() {
     Timeline t({page(1,"late",Channel::BGM,4),page(1,"early",Channel::BGM,0),
@@ -40,12 +40,12 @@ static void orderAndChannels() {
     auto serial=t.slot(0).serial; t.tick(6,true); assert(t.slot(0).serial==serial);
     t.activate(2,0); assert(t.slot(0).cue==-1 && t.slot(1).cue==-1);
 }
-static void continuity() {
+static void pageReplacement() {
     Timeline t({page(1,"a",Channel::BGM,0,0,true),page(2,"a",Channel::BGM,0,3,true),
                 page(1,"se",Channel::Effect),page(2,"se",Channel::Effect)});
     t.activate(1,0); t.tick(4,true); auto bgm=t.slot(0).serial, se=t.slot(1).serial;
-    t.activate(2,0); assert(t.slot(0).serial==bgm && t.slot(1).serial!=se); near(t.position(0),4);
-    t.tick(2,true); near(t.position(0),6); t.tick(3,true); assert(t.slot(0).cue==-1);
+    t.activate(2,0); assert(t.slot(0).serial!=bgm && t.slot(1).serial!=se); near(t.position(0),0);
+    t.tick(2,true); near(t.position(0),2); t.tick(3,true); assert(t.slot(0).cue==-1);
     t.activate(1,0); assert(t.slot(0).serial!=bgm);
     Timeline future({page(1,"a",Channel::BGM,0,0,true),page(2,"a",Channel::BGM,1,0,true)});
     future.activate(1,0); future.activate(2,0); assert(future.slot(0).cue==-1);
@@ -55,8 +55,8 @@ static void continuity() {
     ended.activate(2,0); assert(ended.slot(0).serial!=old); near(ended.position(0),0);
     Timeline tail({page(1,"a"),page(2,"a")});
     tail.activate(1,0); tail.tick(8,true); auto current=tail.slot(0).serial;
-    tail.activate(2,0); assert(tail.slot(0).serial==current); near(tail.position(0),8);
-    tail.tick(2,true); assert(tail.slot(0).cue==-1);
+    tail.activate(2,0); assert(tail.slot(0).serial!=current); near(tail.position(0),0);
+    tail.tick(2,true); assert(tail.slot(0).cue==1);
 }
 static void tapPriorityAndDedup() {
     Timeline t({tap(1,"global"),tap(1,"exact","node"),tap(1,"bgm","",Channel::BGM)});
@@ -125,7 +125,7 @@ static void detailClockHold() {
     t.setSuspended(false); t.setPageClockHeld(false); t.tick(2,true);
     near(t.position(0),7); assert(t.slot(0).serial==serial);
     t.tick(3,true); near(t.position(0),8); assert(t.slot(1).cue==1);
-    t.activate(2,0); near(t.position(0),8); assert(t.slot(0).serial==serial);
+    t.activate(2,0); near(t.position(0),0); assert(t.slot(0).serial!=serial);
     t.setPageClockHeld(true); t.resetPlayback(); t.activate(1,0); t.tick(3,true);
     assert(t.slot(1).cue==1); // reset clears detail hold
 }
@@ -167,9 +167,9 @@ static void splitMappingAndIdentity() {
     t.tick(10,true); near(t.position(0),10); // transition, not wrap to intro
     t.tick(29.2,true); near(t.position(0),10);
     t.setPageClockHeld(true); t.syncPlaybackPosition(0,serial,14.2); t.tick(100,true);
-    t.activate(2,0); assert(t.slot(0).serial==serial); near(t.position(0),14.2);
+    t.activate(2,0); assert(t.slot(0).serial!=serial); near(t.position(0),0);
     t.activate(3,0); assert(t.slot(0).serial!=serial); near(t.position(0),0);
-    Timeline late({split()}); late.activate(1,33.2); near(late.position(0),14);
+    Timeline late({split()}); late.activate(1,33.2); near(late.position(0),0);
     Cue broken=split(); broken.introLength=0;
     Timeline invalid({broken}); invalid.activate(1,0); assert(invalid.slot(0).cue==-1);
 }
@@ -261,15 +261,29 @@ static void detailFocusKeepsTransport() {
     assert(!body.audible()); pageClock.setSuspended(false); assert(t.resume(body,intro));
     pageClock.setPageClockHeld(false); pageClock.tick(2,true);
     near(pageClock.position(0),15); near(t.sample(body,intro),15);
-    pageClock.activate(2,0); assert(pageClock.slot(0).serial==serial);
+    pageClock.activate(1,2); assert(pageClock.slot(0).serial==serial);
     near(pageClock.position(0),15); assert(body.schedules==1 && intro.schedules==1);
     pageClock.resetPlayback(); t.stop(body,intro); device+=30;
     assert(pageClock.slot(0).cue==-1 && !body.audible() && !intro.audible());
 }
+static void firstAudibleAfterReveal() {
+    auto music=split(1,11.2); music.duration=24;
+    Timeline t({music,page(1,"fragment",Channel::Effect,.94,0,false,30),tap(1,"gate","door")});
+    t.setSuspended(true); t.tick(20,true); assert(t.slot(0).cue==-1);
+    t.activate(1,20); // More than the entire intro spent under the cover.
+    assert(t.paused()); near(t.position(0),0); near(t.position(1),20-.94);
+    double device=100; FakePlayer body(device,19.2), intro(device,11.2);
+    Transport transport; transport.configure(t.cues()[0],t.position(0));
+    t.setSuspended(false); assert(transport.resume(body,intro));
+    near(intro.cursor,0); near(body.starts-intro.starts,11.2);
+    t.tap(1,"door",21); assert(t.slot(1).cue==2); near(t.position(1),0);
+    t.tick(24,true); assert(t.slot(0).cue==-1); // Original deadline, not reveal + 24.
+    t.resetPlayback(); t.activate(1,24); assert(t.slot(0).cue==-1);
+}
 int main() {
-    preloadAndActivation(); lateAndExpired(); orderAndChannels(); continuity();
+    preloadAndActivation(); lateAndExpired(); orderAndChannels(); pageReplacement();
     tapPriorityAndDedup(); pauseAndClockValidation(); completionFailureAndStop(); reusableReset(); detailClockHold();
     splitMappingAndIdentity(); deviceScheduledHandoff(); suspendPendingIntroAndLoop();
-    scheduleFailureAndReplacement(); detailFocusKeepsTransport();
-    std::cout << "PMNativeOSAudio: 14 focused suites passed (device scheduling, detail/focus, cross-page, cancel/reset)\n";
+    scheduleFailureAndReplacement(); detailFocusKeepsTransport(); firstAudibleAfterReveal();
+    std::cout << "PMNativeOSAudio: 15 focused suites passed (device scheduling, detail/focus, cross-page, cancel/reset)\n";
 }

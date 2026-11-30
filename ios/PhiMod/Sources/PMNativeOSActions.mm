@@ -184,7 +184,7 @@ CGRect focusRect(CGRect bounds, double aspect, CGRect rect) {
             if (!saved) PMDiagnosticsWrite("Chapter OS: could not persist entry movie completion");
             completion(saved);
         }];
-    },true);
+    },true,!page->entryMovieNoSkip);
     if (!_ownsMedia) _intro=NO;
     return _ownsMedia;
 }

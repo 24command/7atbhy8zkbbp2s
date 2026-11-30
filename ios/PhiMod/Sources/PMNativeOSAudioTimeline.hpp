@@ -141,7 +141,7 @@ class Timeline {
             if (time_ >= s.deadline || (!c.loop && position(s, time_) >= c.length)) s = {};
         }
     }
-    void apply(int index, double origin, const Slot *carry = nullptr, double carryTime = 0) {
+    void apply(int index, double origin, bool enteringPage = false) {
         const Cue &c = cues_[index];
         Slot &s = slots_[static_cast<int>(c.channel)];
         const double elapsed = time_ - origin;
@@ -150,24 +150,18 @@ class Timeline {
         if (!c.enabled || !(c.length > 0) || !std::isfinite(c.length) ||
             (!c.introSrc.empty() && (!(c.introLength > 0) || !std::isfinite(c.introLength))) || elapsed < 0 ||
             (c.duration > 0 && elapsed >= c.duration)) return;
-        double offset = elapsed;
-        bool continued = carry && carry->cue >= 0 &&
-            cues_[carry->cue].src == c.src && cues_[carry->cue].introSrc == c.introSrc && carryTime < carry->deadline;
-        if (continued) {
-            const Cue &old = cues_[carry->cue];
-            offset = position(*carry, carryTime);
-            if (!old.loop && offset >= old.length) continued = false;
-        }
-        if (!continued) offset = elapsed;
+        // The map can animate behind the reveal cover. Page-start music is
+        // heard from sample zero, but triggers/deadlines still use page time.
+        double offset = enteringPage && c.channel == Channel::BGM && c.start == 0 ? 0 : elapsed;
         if (c.loop) offset = transportPosition(offset, c.introLength, c.length, true);
         else if (offset >= c.length) return;
         s.cue = index;
-        s.serial = continued ? carry->serial : ++serial_;
+        s.serial = ++serial_;
         s.offset = offset;
         s.sampledAt = time_;
         if (c.duration > 0) s.deadline = origin + c.duration;
     }
-    void due(const Slot *carry = nullptr, double carryTime = 0) {
+    void due(bool enteringPage = false) {
         std::array<int, 2> selected{{-1, -1}};
         for (std::size_t i = 0; i < cues_.size(); ++i) {
             const Cue &c = cues_[i];
@@ -177,7 +171,7 @@ class Timeline {
             if (chosen < 0 || cues_[chosen].start <= c.start) chosen = static_cast<int>(i);
         }
         for (int ch = 0; ch < 2; ++ch) if (selected[ch] >= 0)
-            apply(selected[ch], cues_[selected[ch]].start, ch == 0 ? carry : nullptr, carryTime);
+            apply(selected[ch], cues_[selected[ch]].start, enteringPage);
         expire();
     }
 public:
@@ -200,13 +194,11 @@ public:
     }
     void activate(int screen, double time) {
         if (stopped_ || screen < 0 || !validTime(time) || screen_ == screen) return;
-        const Slot old = slots_[0];
-        const double oldTime = time_;
         screen_ = screen;
         time_ = time;
         slots_ = {{Slot{}, Slot{}}};
         std::fill(fired_.begin(), fired_.end(), false);
-        due(&old, oldTime);
+        due(true);
     }
     void tick(double time, bool active) {
         if (stopped_) return;

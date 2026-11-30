@@ -22,6 +22,10 @@ static void srcForBoth(const char *expression, int valid) {
     if (valid) accepts(source); else rejects(source);
 }
 static void namesAndLegacy(void) {
+    accepts("onEnterMovie{key='tower',src='t.mp4',skippable=false}");assert(page.entryMovieNoSkip);
+    accepts("onEnterMovie{key='other',src='t.mp4',skippable=true}");assert(!page.entryMovieNoSkip);
+    accepts("onEnterMovie{key='other',src='t.mp4'}");assert(!page.entryMovieNoSkip);
+    rejects("onEnterMovie{key='other',src='t.mp4',skippable=0}");
     srcForBoth("'clip.pma'", 1);
     srcForBoth("'clip.PmA'", 1);
     srcForBoth("'clip.mp4'", 1);

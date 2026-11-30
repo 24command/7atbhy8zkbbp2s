@@ -353,12 +353,6 @@ struct NativePlayer {
     NSAssert(NSThread.isMainThread, @"OS audio playback is main-thread-only");
     if (screen < 0 || screen > INT_MAX || _timeline.stopped()) return;
     [self installObservers];
-    // Observe a completion before considering cross-page continuity.
-    if (!_timeline.paused()) for (int ch = 0; ch < 2; ++ch) if (_playing[ch]) {
-        NativePlayer body{_playing[ch]}, intro{_introPlaying[ch]};
-        if (!_transports[ch].healthy(body, intro)) _timeline.finish(ch, _serials[ch]);
-    }
-    [self samplePlaybackPositions];
     _timeline.activate(static_cast<int>(screen), time);
     [self reconcile];
 }
@@ -379,7 +373,7 @@ struct NativePlayer {
 }
 - (void)setPageClockHeld:(BOOL)held {
     NSAssert(NSThread.isMainThread, @"OS audio playback is main-thread-only");
-    _timeline.setPageClockHeld(held); [self reconcile];
+    _timeline.setPageClockHeld(held); // A clock hold never changes physical playback.
 }
 - (void)resetPlayback {
     NSAssert(NSThread.isMainThread, @"OS audio playback is main-thread-only");

@@ -145,6 +145,7 @@ void authoredCut(transition::Ticket ticket,PMNativeOSProgram *p,PMNativeOSEntryT
 void beginRouteCut(Runtime&r,Mode direction,bool autoEntry){
     if(cutTicket)return;
     mode=direction;cutToList=direction==Mode::mapCut;targetPrepared=false;stableListFrames=0;
+    if(cutToList)syncMapAudio(r); // Freeze source audio now; cancellation resumes the same cursor.
     PMNativeOSProgram *p=program;
     bool authored=autoEntry && p.page->entryTransition.declared && p.page->entryTransition.kind!=PMOSEntryTransitionNative && !p.transitionError;
     if(p.transitionError)PMDiagnosticsWrite(p.transitionError.UTF8String);

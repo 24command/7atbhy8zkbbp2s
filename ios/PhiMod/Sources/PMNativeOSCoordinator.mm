@@ -63,10 +63,10 @@ std::deque<ScheduledUnlock> unlockQueue;
 double previousUnlockTick=0;
 uint64_t audioMap=0, acceptedAudioTap=0;
 int audioScreen=-1;double audioPageTime=0;
-bool audioHostSuspended=true, audioStarting=false;
+bool audioHostSuspended=true, audioStarting=false, audioRevealed=false;
 void resetMapAudio(){
  [program.audio resetPlayback];[program.audio setSuspended:YES];
- audioMap=0;audioScreen=-1;audioPageTime=0;audioHostSuspended=true;audioStarting=false;
+ audioMap=0;audioScreen=-1;audioPageTime=0;audioHostSuspended=true;audioStarting=false;audioRevealed=false;
 }
 void syncMapAudio(Runtime &r){
  PMNativeOSAudio *audio=program.audio;if(!audio)return;
@@ -74,18 +74,21 @@ void syncMapAudio(Runtime &r){
  const bool valid=mapID && map::playbackState(r,mapID,screen,time,running);
  const bool detailFace=mode==Mode::detail;
  const bool foreground=UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
- const bool active=valid && foreground && !audioStarting && !PMUnlockMediaBusy() &&
+ // Retire the old page before any resume, including a switch made while held.
+ if(audioScreen>=0 && (!valid || audioMap!=mapID || audioScreen!=screen || time<audioPageTime)){
+  [audio resetPlayback];audioScreen=-1;
+ }
+ const bool active=valid && audioRevealed && !cutTicket && foreground && !audioStarting && !PMUnlockMediaBusy() &&
                    ((mode==Mode::map && running) || detailFace);
  if(!active){
   if(!audioHostSuspended){[audio setSuspended:YES];audioHostSuspended=true;}
   return;
  }
- if(audioMap!=mapID || (audioScreen==screen && time<audioPageTime)){
-  [audio resetPlayback];audioMap=mapID;audioScreen=-1;
- }
  [audio setPageClockHeld:detailFace];
+ if(audioScreen!=screen)[audio activateScreen:screen time:time];
+ // Install the destination before unpausing the adapter.
  if(audioHostSuspended){[audio setSuspended:NO];audioHostSuspended=false;}
- [audio activateScreen:screen time:time];[audio tickAt:time active:YES];
+ [audio tickAt:time active:YES];audioMap=mapID;
  audioScreen=screen;audioPageTime=time;
 }
 void mapTapAccepted(uint64_t owner,int index){
@@ -186,6 +189,7 @@ void showDetail(Runtime &r, NSDictionary *card) {
     busy=true;
     map::present(r,mapID,true,false,false);
     chrome::present(r,visit,chrome::Face::Map,false);
+    syncMapAudio(r);
     if (![actions playIntro:card completion:afterIntro]) {
         PMDiagnosticsWrite("Native chapter intro unavailable");
         presentMap(r);
@@ -231,6 +235,7 @@ void tickUnlocks(Runtime &r){
  uint64_t token=visit,epoch=generation;
  busy=true;
  map::present(r,mapID,true,false,false);chrome::present(r,visit,chrome::Face::Map,false);
+ syncMapAudio(r);
  BOOL accepted=[actions playUnlockAtIndex:index completion:^(BOOL ok){
    if(token!=visit || epoch!=generation || mode!=Mode::map)return;
    if(!ok)PMDiagnosticsWrite("Chapter OS: unlock animation interrupted or unavailable");
@@ -259,6 +264,7 @@ void activate(uint64_t mapVisit, int index) {
             busy=true;
             map::present(r,mapID,true,false,false);
             chrome::present(r,visit,chrome::Face::Map,false);
+            syncMapAudio(r);
             BOOL shown;
             if (a->checkpoint) {
                 shown=[actions checkpoint:a resume:^(NSDictionary *record){
@@ -278,7 +284,7 @@ void activate(uint64_t mapVisit, int index) {
         }
         if (a->challenge>0 && NSUInteger(a->challenge)<=program.challengeRows.count) { showDetail(r,program.challengeRows[a->challenge-1]); return; }
         if (a->song>0 && NSUInteger(a->song)<=program.order.count) { showDetail(r,program.visibleBySong[program.order[a->song-1]]); return; }
-        if (a->dest>=0) map::displayPage(r,mapID,a->dest);
+        if (a->dest>=0) { if(map::displayPage(r,mapID,a->dest))syncMapAudio(r); }
         else if (a->element>=0) map::setElement(r,mapID,a->element,a->visible);
     }];
 }
@@ -353,6 +359,7 @@ void arrived(Runtime &r,uint64_t token,scene::Route route,P root){
      if (record[@"difficulty"]) e[@"difficulty"]=record[@"difficulty"];
      return playSelection(*game,card,e);
  };
+ audioRevealed=true; // Cover released; checkpoint may redirect before the first audible page.
  NSDictionary *record=PMChapterOSTakeCheckpoint(chapter);
  if (record) {
      BOOL applied=applyCheckpoint(record);
@@ -360,6 +367,7 @@ void arrived(Runtime &r,uint64_t token,scene::Route route,P root){
      if (!applied) PMDiagnosticsWrite("Native chapter checkpoint destination changed or unavailable");
      if (mode!=Mode::map) return;
  }
+ syncMapAudio(*game);
  for(int i=0;i<program.page->unlockAnimationCount;++i)
      if(program.page->unlockAnimations[i].when==PMOSUnlockEnter)scheduleUnlock(i);
  previousUnlockTick=CACurrentMediaTime();
@@ -703,9 +711,10 @@ void sceneUnloaded(Runtime &r,int handle,bool owned){
  visit=0;
  ++generation;
  mode=Mode::idle;
- selector=nullptr;program=nil;chapter=nil;
+ selector=nullptr;chapter=nil;
  discardHandoff();
- clearScene(r,closingVisit);
+ clearScene(r,closingVisit); // Stop scheduled audio while the program still owns it.
+ program=nil;
  toggle::release(r);
 }
 namespace {

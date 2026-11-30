@@ -52,7 +52,7 @@ class GameplayContracts(unittest.TestCase):
         self.assertIn('else {setGameplayPresentations(nil);pmnativecoordinator::abortSelectorEntry(r);}',C)
         self.assertNotIn('setGameplayPresentations',O[O.index('void detach('):O.index('namespace {',O.index('void detach('))])
     def test_unicode_and_original_algorithm_reuse(self):
-        for s in ['rangeOfComposedCharacterSequenceAtIndex','originalCharacters','originalInterval','originalSourceLength','PMOSMojibake(value,pmnativedetail::presentation::originalByteCounts[i])','steady_clock::now()']:
+        for s in ['rangeOfComposedCharacterSequenceAtIndex','originalCharacters','originalInterval','originalSourceLength','PMOSMojibake(value,pmnativedetail::presentation::originalByteCounts[0])','steady_clock::now()']:
             self.assertIn(s,R)
         self.assertIn('PMNativeOSDetailPresentation.hpp',source('PMNativeOSGameplayPresentation.hpp'))
     def test_missing_labels_retry_and_failures_bounded(self):

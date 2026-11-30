@@ -37,7 +37,7 @@ BOOL PMUnlockFrameSequenceMetadata(NSString *path,double *seconds) {
 - (void)stepSequence:(double)now;
 - (BOOL)setSequenceLimit:(double)seconds;
 - (void)showFallback;
-@property(nonatomic) BOOL strict;
+@property(nonatomic) BOOL strict, skippable;
 @property(nonatomic,strong) UIView *timelineOverlay;
 @property(nonatomic,copy) void (^sample)(double);
 @property(nonatomic) double durationLimit;
@@ -114,9 +114,10 @@ static UIView<PMMediaPresentation> *activeMedia;
  if(self.frameSequence){_sequenceState.cancel();self.sequenceSource=nil;[(UIButton *)[self viewWithTag:101] setEnabled:YES];}
  self.timelineOverlay.hidden=YES;self.fallback=YES;self.began=CACurrentMediaTime();[self.player pause];[self.video removeFromSuperlayer];self.video=nil;
  self.image.image=[UIImage imageWithContentsOfFile:self.cover];self.image.hidden=NO;
- self.message.text=self.frameSequence ? @"Animation unavailable — tap Skip to continue" : @"Unlocked — tap Skip to continue";self.message.hidden=NO;
+ self.message.text=!self.skippable ? @"Animation unavailable" : self.frameSequence ? @"Animation unavailable — tap Skip to continue" : @"Unlocked — tap Skip to continue";self.message.hidden=NO;
 }
 - (void)skip{
+ if(!self.skippable)return;
  if(self.frameSequence){if(self.fallback){[self finish:NO];return;}if(!_sequenceState.canSkip())return;}
  [self finish:!(self.strict && self.fallback)];
 }
@@ -166,16 +167,16 @@ void PMConfigureUnlockTimeline(UIView *overlay,double duration,void (^sample)(do
 }
 void PMCancelUnlockMedia(void){[activeMedia finish:NO];}
 BOOL PMPresentUnlockMedia(NSString*path,NSString*cover,NSString*title,void(^completion)(BOOL)){
- return PMPresentUnlockMediaWithPolicy(path,cover,title,NO,completion);
+ return PMPresentUnlockMediaWithPolicy(path,cover,title,NO,YES,completion);
 }
-BOOL PMPresentUnlockMediaWithPolicy(NSString*path,NSString*cover,NSString*title,BOOL strict,void(^completion)(BOOL)){
+BOOL PMPresentUnlockMediaWithPolicy(NSString*path,NSString*cover,NSString*title,BOOL strict,BOOL skippable,void(^completion)(BOOL)){
  if(!NSThread.isMainThread||activeMedia||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return NO;
  UIWindow*window=nil;for(UIScene*scene in UIApplication.sharedApplication.connectedScenes)if(scene.activationState==UISceneActivationStateForegroundActive&&[scene isKindOfClass:UIWindowScene.class])for(UIWindow*w in ((UIWindowScene*)scene).windows)if(w.isKeyWindow)window=w;
  if(!window||window.rootViewController.presentedViewController)return NO;
  PMUnlockMediaView*v=[[PMUnlockMediaView alloc]initWithFrame:window.bounds];v.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;v.backgroundColor=UIColor.blackColor;v.accessibilityViewIsModal=YES;v.completion=completion;v.cover=cover;v.created=CACurrentMediaTime();v.lastFrame=NSNotFound;
  v.image=[UIImageView new];v.image.contentMode=UIViewContentModeScaleAspectFit;[v addSubview:v.image];
- v.strict=strict;v.message=[UILabel new];v.message.text=title;v.message.textAlignment=NSTextAlignmentCenter;v.message.textColor=UIColor.whiteColor;v.message.numberOfLines=0;v.message.hidden=YES;[v addSubview:v.message];
- UIButton*skip=[UIButton buttonWithType:UIButtonTypeSystem];skip.tag=101;[skip setTitle:@"Skip / 继续" forState:UIControlStateNormal];skip.tintColor=UIColor.whiteColor;skip.backgroundColor=[UIColor colorWithWhite:.2 alpha:.85];[skip addTarget:v action:@selector(skip) forControlEvents:UIControlEventTouchUpInside];[v addSubview:skip];
+ v.skippable=skippable;v.strict=strict;v.message=[UILabel new];v.message.text=title;v.message.textAlignment=NSTextAlignmentCenter;v.message.textColor=UIColor.whiteColor;v.message.numberOfLines=0;v.message.hidden=YES;[v addSubview:v.message];
+ UIButton*skip=[UIButton buttonWithType:UIButtonTypeSystem];skip.tag=101;skip.hidden=!skippable;skip.userInteractionEnabled=skippable;[skip setTitle:@"Skip / 继续" forState:UIControlStateNormal];skip.tintColor=UIColor.whiteColor;skip.backgroundColor=[UIColor colorWithWhite:.2 alpha:.85];[skip addTarget:v action:@selector(skip) forControlEvents:UIControlEventTouchUpInside];[v addSubview:skip];
  activeMedia=v;[window addSubview:v];
  if([path.pathExtension.lowercaseString isEqualToString:@"pma"]){
   [v startSequence:path];
