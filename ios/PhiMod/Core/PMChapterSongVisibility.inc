@@ -30,6 +30,11 @@ static void resolveSongVisibility(PMOSSession *s, PMOSPage *page) {
     for (int i = 0; i < page->challengeCount; ++i) {
         PMOSChallenge *c = &page->challenges[i];
         c->songSuppressed = !PMOSSongVisible(s, c->song);
+        if(c->playAs.song && !PMOSSongVisible(s,c->playAs.song))c->songSuppressed=1;
+        if(c->optionCount){int visible=0;
+            for(int j=0;j<c->optionCount;++j)if(PMOSSongVisible(s,c->options[j].song))c->options[visible++]=c->options[j];
+            c->optionCount=visible;if(!visible)c->songSuppressed=1;
+        }
         if (c->state == PMOSChallengeClear && c->replayCount) {
             int count = 0;
             for (int j = 0; j < c->replayCount; ++j)

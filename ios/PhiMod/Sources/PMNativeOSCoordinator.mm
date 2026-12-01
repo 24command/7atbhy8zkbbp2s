@@ -15,6 +15,7 @@
 #include "PMNativeOSDetail.hpp"
 #include "PMNativeOSChrome.hpp"
 #include "PMNativeOSRows.hpp"
+#include "PMExtraSong.hpp"
 #include "PMNativeOSSwitch.hpp"
 #import "PMNativeOSProgram.h"
 #import "PMNativeOSAudio.h"
@@ -102,18 +103,20 @@ void mapTapAccepted(uint64_t owner,int index){
 void clearScene(Runtime &r,uint64_t closingVisit=visit){resetMapAudio();enterSceneClock.reset();mapRevealed=nil;unlockQueue.clear();previousUnlockTick=0;stopClock(); [actions invalidate]; actions=nil; mountMap=nil; applyCheckpoint=nil; if(detailID)panel::close(r,detailID);detailID=0;if(mapID)map::close(r,mapID);mapID=0;if(closingVisit)chrome::close(r,closingVisit);chromeView={};rows::release();detail=nil;selected=nil;choices=nil;busy=false;}
 NSDictionary *entry(NSDictionary *card){NSString *sid=card[@"sid"]?:card[@"installedID"];if(!sid)return nil;NSMutableDictionary *e=[@{@"songID":sid} mutableCopy];if(card[@"difficulty"])e[@"difficulty"]=card[@"difficulty"];return [e copy];}
 NSDictionary *songPresentation(NSDictionary *choice,NSDictionary *card){
+ if([card[@"normalDetail"] boolValue])return nil;
  NSString *sid=choice[@"songID"]?:card[@"sid"]?:card[@"installedID"];
  return (sid.length?program.visibleBySong[sid][@"presentation"]:nil)?:card[@"presentation"];
 }
 NSArray *options(NSDictionary *card){
  NSArray *replays=card[@"replaySongs"];NSDictionary *e=entry(card);
- NSArray *all=replays.count?replays:e?@[e]:@[];
+ NSArray *all=card[@"choices"] ?: (replays.count?replays:e?@[e]:@[]);
  // Derive permission from this Lua challenge, not from a reused song/card entry.
- const bool challengeAccess=[card[@"challengeID"] length]&&![card[@"lockedChallenge"] boolValue];
+ const bool challengeAccess=([card[@"challengeID"] length]&&![card[@"lockedChallenge"] boolValue]) || [card[@"sceneTrack"] boolValue];
  NSMutableArray *scoped=[NSMutableArray arrayWithCapacity:all.count];
  for(NSDictionary *choice in all){NSMutableDictionary *copy=[choice mutableCopy];
   copy[@"challengeAccess"]=@(challengeAccess);[scoped addObject:[copy copy]];}
  all=[scoped copy];
+ if([card[@"normalDetail"] boolValue] || [card[@"sceneTrack"] boolValue])return all;
  NSDictionary *display=card[@"presentation"]?:songPresentation(e,card);
  if(!display[@"showAT"] || [display[@"showAT"] boolValue])return all;
  NSMutableArray *visible=[NSMutableArray array];
@@ -157,12 +160,16 @@ bool presentMap(Runtime &r){
 void closePanel(Runtime &r){if(detailID)panel::close(r,detailID);detailID=0;detail=nil;choices=nil;selected=nil;if(!presentMap(r))leave(r,false);}
 bool rowFor(NSDictionary *e,rows::Row &out){return e&&rows::lookup(e[@"songID"],e[@"difficulty"],out,[e[@"challengeAccess"] boolValue]);}
 unsigned allowedSlots(){unsigned mask=0;for(NSDictionary *e in choices){rows::Row row;if(rowFor(e,row)&&row.slot>=0&&row.slot<4)mask|=1u<<row.slot;}return mask;}
+// A stock-detail choice does not consume the authored presentation or its error.
+NSString *detailError(NSDictionary *choice,NSDictionary *card){
+ return [card[@"normalDetail"] boolValue] ? nil : program.visibleBySong[choice[@"songID"]][@"presentationError"];
+}
 void openPanel(Runtime &r,NSDictionary *card){
  if(!card||mode!=Mode::map)return;
  NSArray *available=options(card);NSDictionary *first=nil;rows::Row row;
  for(NSDictionary *entry in available){if(rowFor(entry,row)){first=entry;break;}}
  if(!first){PMDiagnosticsWrite("Chapter OS: selected song has no available difficulty");return;}
- NSString *displayError=program.visibleBySong[first[@"songID"]][@"presentationError"];if(displayError.length){PMOSShowLoadError(displayError);return;}
+ NSString *displayError=detailError(first,card);if(displayError.length){PMOSShowLoadError(displayError);return;}
  // The detail copy belongs to this selection. Its creation must not block entry to the map.
  if(!chrome::resetDetail(r,visit)){presentMap(r);return;}
  map::present(r,mapID,false,false,false);chrome::present(r,visit,chrome::Face::Detail,false);
@@ -203,6 +210,13 @@ void scheduleUnlock(int index){
  for(const auto &queued:unlockQueue)if(queued.index==index)return;
  unlockQueue.push_back({index,spec.after});
 }
+// A rejected follow-up must release the frozen entrance without consuming its edition.
+// begin() may reject immediately, or accept and report failure several frames later.
+void recoverEntryFollowup(Runtime &r,uint64_t token,uint64_t epoch,uint64_t owner){
+ if(visit!=token || generation!=epoch || mapID!=owner || mode!=Mode::map || !enterSceneClock.committing)return;
+ enterSceneClock.complete();
+ if(!map::displayPage(r,owner,program.page->enterScene.toScreen) || !presentMap(r))leave(r,false);
+}
 void tickEntryScene(Runtime &r){
  if(mode!=Mode::map || !program || !program.page->enterScene.declared || program.entrySceneSeen || enterSceneClock.finished)return;
  if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
@@ -214,6 +228,17 @@ void tickEntryScene(Runtime &r){
  if(!map::playbackState(r,mapID,page,pageTime,running) || !running || !enterSceneClock.claim(pageTime,spec.duration))return;
  map::present(r,mapID,true,false,false);
  const uint64_t token=visit,epoch=generation,owner=mapID;
+ if(program.entryFollowup){
+  // A completed return scene can hand off to one exact chapter song. Keep the
+  // map input fenced until its launch arm has accepted the native StartInfo.
+  NSDictionary *track=program.entryFollowup;
+  busy=false; // Allow this one Start; the claimed clock keeps map input fenced.
+  NSDictionary *choice=options(track).firstObject;
+  if(!track[@"launchError"] && choice && playSelection(r,track,choice))return;
+  PMOSShowLoadError(track[@"launchError"] ?: @"额外曲目启动失败。重新进入章节可重试。");
+  recoverEntryFollowup(r,token,epoch,owner);
+  return;
+ }
  [program markEntrySceneSeen:^(BOOL saved){
   if(visit!=token || generation!=epoch || mapID!=owner || mode!=Mode::map)return;
   if(!saved)PMDiagnosticsWrite("Chapter OS entry scene completion could not be saved; retry next visit");
@@ -416,6 +441,10 @@ void enter(Runtime &r){
  // Secret courses capture every leg before the selector is unloaded, including the hidden fourth leg.
  for (NSDictionary *card in program.challengeRows)
      if (card[@"secretCourse"]) [targets addObjectsFromArray:card[@"secretCourse"]];
+ for(NSDictionary *descriptor in program.challengeRows){
+     if(descriptor[@"playAs"] && ![descriptor[@"lockedChallenge"] boolValue])[targets addObject:descriptor[@"playAs"]];
+ }
+ if(program.entryFollowup && !program.entryFollowup[@"launchError"])[targets addObjectsFromArray:options(program.entryFollowup)];
  NSArray *entries=targets.array;
  if(!rows::prepare(r,selector,chapter,entries)){
    PMDiagnosticsWrite("Chapter OS: selector changed before songs could be captured");return;
@@ -430,7 +459,9 @@ bool armGameplay(NSDictionary *card,const rows::Start &song){
  if([card[@"replaySongs"] count])return PMDoorArmReplay(song.group,song.slot,song.chartID);
  if(!card[@"challengeID"]){PMDoorCancelPending();pmstory::cancelLaunch();return true;}
  if(!PMDoorArm(chapter,card[@"challengeID"],song.group,song.slot,song.chartID,[card[@"hp"] doubleValue],card[@"delta"]))return false;
- if(!PMDoorSetPendingPreview([card[@"preview"] boolValue]) || !PMDoorSetPendingNoPause([card[@"noPause"] boolValue]) || !PMStorySequenceArm(chapter,card[@"nextSongs"])){
+ if((card[@"countAttempts"] && !PMDoorSetPendingCountAttempt(YES)) ||
+    (card[@"timedHP"] && !PMDoorSetPendingTimedProfile(song.group,song.slot,song.chartID,card[@"timedHP"])) ||
+    !PMDoorSetPendingPreview([card[@"preview"] boolValue]) || !PMDoorSetPendingNoPause([card[@"noPause"] boolValue]) || !PMStorySequenceArm(chapter,card[@"nextSongs"])){
   PMDoorCancelPending();return false;
  }
  PMStoryCueArm(card[@"cues"]);pmstory::captureLaunch();return true;
@@ -439,9 +470,13 @@ bool armGameplay(NSDictionary *card,const rows::Start &song){
 bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
  if(!card || !choice || !program.visibleBySong[choice[@"songID"]] || busy || (mode!=Mode::map && mode!=Mode::detail) ||
     revision!=PMContentStore.shared.revision || !scene::activeRoot(r) || PMUnlockMediaBusy())return false;
- NSString *displayError=program.visibleBySong[choice[@"songID"]][@"presentationError"];if(displayError.length){PMOSShowLoadError(displayError);return false;}
+ NSString *displayError=detailError(choice,card);if(displayError.length){PMOSShowLoadError(displayError);return false;}
  NSDictionary *launchStyle=songPresentation(choice,card)[@"transition"];
- const bool black=[launchStyle[@"style"] isEqual:@"black"];
+ NSString *coveredMovie=card[@"coveredMovie"];
+ const bool black=coveredMovie.length || [card[@"sceneTrack"] boolValue] || [card[@"countAttempts"] boolValue] || [launchStyle[@"style"] isEqual:@"black"];
+ if(card[@"playAs"])choice=card[@"playAs"];
+ if(!program.visibleBySong[choice[@"songID"]])return false;
+ // Interruption is gameplay metadata: validate the playable chart, not the detail choice.
  NSString *interruptionError=program.visibleBySong[choice[@"songID"]][@"interruptionError"];
  if(interruptionError.length){PMOSShowLoadError(interruptionError);return false;}
  if(card[@"secretCourse"]){
@@ -456,20 +491,34 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
  auto song=rows::resolveStart(r,sid,diff,challengeAccess);
  if(!song.info){PMDiagnosticsWrite("Chapter OS: selected chart is unavailable at Start");return false;}
  const uint64_t token=visit,epoch=generation;
- const Mode source=mode;Runtime *rt=&r;
+ const Mode source=mode;const uint64_t owner=mapID;Runtime *rt=&r;
  busy=true;
  audioStarting=true;syncMapAudio(r);
  // Accepted Start owns the cue once, before intro; missing audio is nonfatal.
  (void)scene::playStartSound(r);
  BOOL (^sameFace)(void)=^BOOL{return visit==token && generation==epoch && mode==source;};
  auto valid=^BOOL{return sameFace() && revision==PMContentStore.shared.revision && scene::activeRoot(*rt);};
- __block bool started=false,armed=false;
+ __block bool started=false,armed=false,settled=false;
+ __block uint64_t extraTicket=0;
+ PMNativeOSProgram *launchProgram=program;
  auto resume=^(BOOL completed){
   if(!sameFace())return;
   auto finished=^(bool routed){
+   if(settled)return;
+   settled=true;
+   if(!routed && extraTicket)pmextrasong::cancel(*rt,extraTicket);
+   if(routed && extraTicket)[launchProgram markEntrySceneSeen:^(BOOL saved){
+    if(!saved)PMDiagnosticsWrite("Chapter OS: could not save follow-up scene completion");
+   }];
+   if(routed && armed && [card[@"countAttempts"] boolValue] && ![card[@"preview"] boolValue] && !PMDoorCommitStartedAttempt())
+    PMDiagnosticsWrite("Chapter OS: released counted challenge has no playing attempt");
    if(routed && [card[@"preview"] boolValue])navigation.expectPreviewReturn(launchChapter.UTF8String?:"");
    if(!routed && armed){PMDoorCancelPending();pmstory::cancelLaunch();PMCancelSongInterruptionLaunch();armed=false;}
-   if(!routed && sameFace()){busy=false;audioStarting=false;syncMapAudio(*rt);}
+   if(!routed && sameFace()){
+    busy=false;audioStarting=false;
+    if([card[@"sceneTrack"] boolValue])recoverEntryFollowup(*rt,token,epoch,owner);
+    else syncMapAudio(*rt);
+   }
   };
   cutChecked(^{
    if(!completed || !valid())return;
@@ -477,6 +526,12 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
     if(!valid())return false;
     auto exact=rows::resolveStart(gameRuntime,sid,diff,challengeAccess);
     if(!exact.info || exact.info!=info)return false;
+    if([card[@"sceneTrack"] boolValue]){
+     extraTicket=pmextrasong::arm(gameRuntime,exact,[PMContentStore.shared asset:launchChapter],
+        [card[@"bannerPath"] lastPathComponent],[card[@"preview"] boolValue],
+        [card[@"bannerAt"] doubleValue],[card[@"bannerDuration"] doubleValue]);
+     return extraTicket!=0;
+    }
     armed=armGameplay(card,exact);
     if(armed && !PMArmSongInterruption(program.visibleBySong[exact.chartID][@"interruption"],exact.chartID,exact.slot)){
      PMDoorCancelPending();pmstory::cancelLaunch();PMCancelSongInterruptionLaunch();armed=false;
@@ -485,7 +540,8 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
    };
    if(black){P sourceController=cutSource(*rt,Mode::mapCut);
     started=pmnativeblackplay::begin(*rt,rt->get<P>(sourceController,"cutOut"),song.info,
-       ![launchStyle[@"load"] isEqual:@"before"],[launchStyle[@"waitReady"] boolValue],arm,finished);
+       coveredMovie.length || ![launchStyle[@"load"] isEqual:@"before"],
+       coveredMovie.length || [card[@"sceneTrack"] boolValue] || [card[@"countAttempts"] boolValue] || [launchStyle[@"waitReady"] boolValue],arm,finished,coveredMovie);
    }else started=scene::play(*rt,token,song.info,arm,finished);
   });
   if(!started)finished(false);
@@ -750,6 +806,7 @@ void dispatchOwned(Runtime &r,P b){
  case chrome::Intent::List:if(mode==Mode::map && !gated)beginManualCut(r,Mode::mapCut);break;
  case chrome::Intent::Start:if(detail&&selected)playSelection(r,detail,selected);break;
  case chrome::Intent::Slot:for(NSDictionary *e in choices){rows::Row row;if(rowFor(e,row)&&row.slot==action.slot){
+  NSString *displayError=detailError(e,detail);if(displayError.length){PMOSShowLoadError(displayError);break;}
   if(panel::update(r,detailID,row.row,row.slot,row.cover,songPresentation(e,detail))){selected=e;chrome::present(r,visit,chrome::Face::Detail,true,allowedSlots());}
   else closePanel(r);
   break;

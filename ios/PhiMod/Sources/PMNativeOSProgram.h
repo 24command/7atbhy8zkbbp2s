@@ -37,6 +37,7 @@ typedef void (^PMNativeOSClickCompletion)(BOOL success, const PMOSAction *action
 @property(nonatomic, readonly) NSInteger nativeChapter; // Native chapter 8 or 9 (default).
 @property(nonatomic, readonly) double aspect;
 @property(nonatomic, readonly) BOOL entrySceneSeen;
+@property(nonatomic, readonly, copy, nullable) NSDictionary *entryFollowup;
 @property(nonatomic, readonly) NSInteger selectedLifeTier;
 
 // Each load owns an independent VM and chapter progress context. Both methods complete

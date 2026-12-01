@@ -27,7 +27,11 @@ class EntryScene(unittest.TestCase):
  def test_progress_only_on_completion_and_first_clear_event(self):
   s=(ROOT/'PhiMod/Sources/PMNativeOSProgram.mm').read_text('utf8')
   block=s.split('- (void)markEntrySceneSeen:',1)[1].split('- (void)markEntryMovieSeen:',1)[0]
-  self.assertIn('self->_progress commitValues:@{key:@1}',block)
+  self.assertIn('if(!_plan->enterScene.once){_entrySceneFinished=YES;completion(YES);return;}',block)
+  self.assertIn('const int edition=_plan->enterScene.edition ?: 1;',block)
+  self.assertIn('self->_progress updateValues:^NSDictionary *(NSDictionary *current)',block)
+  self.assertIn('return [current[key] intValue]>=edition ? @{} : @{key:@(edition)};',block)
+  self.assertNotIn('commitValues:',block)
   self.assertIn('if(ok)self->_entrySceneFinished=YES',block)
   door=(ROOT/'PhiMod/Sources/PMDoorRun.mm').read_text('utf8')
   self.assertIn('if(clear && value<=0)updates',door)

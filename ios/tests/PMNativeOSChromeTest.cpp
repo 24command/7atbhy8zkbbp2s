@@ -7,6 +7,10 @@ constexpr bool routes() {
             bool shown=allowList && face==Face::Map;
             if(policy::visible(face,Intent::List,allowList)!=shown ||
                policy::enabled(face,input,15,{Intent::List},allowList)!=(shown && input)) return false;
+            for (Intent side:{Intent::Collection,Intent::Settings}) {
+                if(policy::visible(face,side,allowList)!=(face==Face::Map) ||
+                   policy::enabled(face,input,0,{side},allowList)!=(face==Face::Map && input)) return false;
+            }
             for (Intent other:{Intent::Back,Intent::Start,Intent::Slot}) {
                 if(policy::visible(face,other,false)!=policy::visible(face,other,true)) return false;
                 if(policy::enabled(face,input,15,{other,1},false)!=policy::enabled(face,input,15,{other,1},true)) return false;

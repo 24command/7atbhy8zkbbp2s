@@ -1,5 +1,6 @@
 #import "PMNativeOSBlackPlay.hpp"
 #import "PMNativeOSTransition.hpp"
+#import "PMUnlockMedia.h"
 #import "PMNativeOSLoadError.h"
 #import "PMDiagnostics.h"
 #import "PMMetalShaders.h"
@@ -20,10 +21,12 @@ struct Run {
  std::vector<uint32_t> roots;P info=nullptr,previousInfo=nullptr,previousBG=nullptr;
  P level=nullptr,progress=nullptr,judge=nullptr,notes=nullptr,audio=nullptr;
  P anim[2]{};float speed[2]{};bool events[2]{},judgeStopped=false;
- bool previousBGActive=false;
+ NSString *moviePath=nil;
+ bool previousBGActive=false,restoreStartState=false;
  bool acquired=false,initialized=false,sampled=false,requested=false,recovering=false,closed=false,warmed=false;
  int scene=0,readyFrame=-1;double last=0,age=0;dispatch_source_t clock=nil;
- explicit Run(Runtime &runtime):r(runtime){}
+ Run(Runtime &runtime,bool covered,bool wait,NSString *path)
+  :r(runtime),gate(covered,wait,path!=nil),moviePath([path copy]){}
  P keep(P object){if(object){uint32_t h=r.gchandle_new(object,false);if(!h)throw std::runtime_error("Black play: object retention failed");roots.push_back(h);}return object;}
  ~Run(){if(clock)dispatch_source_cancel(clock);for(auto h:roots)r.gchandle_free(h);}
 };
@@ -59,14 +62,19 @@ void finish(const std::shared_ptr<Run>&p,bool routed){
    PMOSShowLoadError(@"谱面启动未能完成，已返回选曲。请导出诊断日志。");
   }else attempt([&]{if(p->r.alive(p->previousBG)&&p->r.get<P>(p->r.mainGame(),"background")!=p->previousBG)
     p->r.stat(p->r.type(engine,"Object"),"Destroy",{"UnityEngine.Object"},{p->previousBG});});
- }else if(!p->requested){attempt([&]{auto g=p->r.mainGame();p->r.put(g,"levelStartInfo",p->previousInfo);p->r.put(g,"background",p->previousBG);if(p->r.alive(p->previousBG))flag(p->r,p->previousBG,"SetActive",p->previousBGActive);});}
+ }else if(!p->requested&&p->restoreStartState){attempt([&]{auto g=p->r.mainGame();p->r.put(g,"levelStartInfo",p->previousInfo);p->r.put(g,"background",p->previousBG);if(p->r.alive(p->previousBG))flag(p->r,p->previousBG,"SetActive",p->previousBGActive);});}
  if(routed&&!stillBound)routed=false;
  current.reset();if(done)done(routed);
 }
 void fail(const std::shared_ptr<Run>&p,NSString*why){
  if(!owns(p)||p->recovering)return;p->recovering=true;p->age=0;
  PMDiagnosticsWrite(why.UTF8String);
- if(!p->requested){auto ticket=p->ticket;p->gate.fail();cut::cancel(ticket);finish(p,false);PMOSShowLoadError(why);return;}
+ if(!p->requested){
+  const bool playingMovie=p->gate.phase==Phase::PlayingMovie;
+  p->gate.fail(); // Retire callbacks before cancelling the owned media/cut.
+  if(playingMovie)PMCancelUnlockMedia();
+  cut::cancel(p->ticket);finish(p,false);PMOSShowLoadError(why);return;
+ }
  // Never reveal/advance a partially loaded chart on a timeout. Route back under
  // the same opaque cut. Score hooks never see a completed attempt.
  attempt([&]{if(bound(*p))p->r.call(p->progress,"LevelBreak",{"System.String"},{p->r.string_new("SongSelector")});});
@@ -78,7 +86,10 @@ void request(const std::shared_ptr<Run>&p){
  if(!owns(p)||p->requested||!p->gate.load())return;
  if(!attempt([&]{
   require(p->arm(p->r,p->info),"Black play: launch identity changed");
-  auto g=p->r.mainGame();p->r.put(g,"levelStartInfo",p->info);
+  auto &r=p->r;auto g=r.mainGame();
+  p->previousInfo=p->keep(r.get<P>(g,"levelStartInfo"));p->previousBG=p->keep(r.get<P>(g,"background"));
+  if(r.alive(p->previousBG))p->previousBGActive=r.unbox<bool>(r.call(p->previousBG,"get_activeSelf"));
+  p->restoreStartState=true;r.put(g,"levelStartInfo",p->info);
   // Native Level.Start owns background instantiation and its yielding blur load.
   p->r.put<P>(g,"background",nullptr);
   if(p->r.alive(p->previousBG))flag(p->r,p->previousBG,"SetActive",false);
@@ -86,6 +97,20 @@ void request(const std::shared_ptr<Run>&p){
   if(!load(p->r,12)){p->requested=false;throw std::runtime_error("Black play: native Level scene load rejected");}
   PMDiagnosticsWrite("Black play: Level load requested under owned cut");
  }))fail(p,@"谱面黑屏加载未能启动，已取消此次开始。");
+}
+void onCovered(std::shared_ptr<Run> p){
+ if(!owns(p)||!p->gate.cover())return;
+ if(!p->moviePath){request(p);return;}
+ if(!p->gate.startMovie())return;
+ // The presenter's load marker also fires on decode failure. Only its final
+ // completion distinguishes successful playback, so leave its loader nil.
+ auto ended=^(BOOL completed){
+  if(!owns(p)||!p->gate.endMovie(completed))return;
+  if(!completed){fail(p,@"章节视频播放失败或已中断，已取消此次开始。");return;}
+  p->age=0;
+  request(p);
+ };
+ if(!PMPresentTransitionMedia(p->moviePath,nil,0,-1,nil,nil,ended))ended(NO);
 }
 bool sample(Run&p){
  for(P a:p.anim)if(!p.r.alive(a)||!p.r.unbox<bool>(p.r.call(a,"get_enabled"))||!p.r.unbox<bool>(p.r.call(a,"get_isInitialized")))return false;
@@ -132,6 +157,8 @@ void tick(const std::shared_ptr<Run>&p){
   if(!attempt([&]{if(sceneIndex(p->r,activeScene(p->r))==7){cut::cancel(p->ticket);finish(p,false);}}))return;
   return;
  }
+ // The presenter owns foreground decode, stall and playback deadlines.
+ if(p->gate.phase==Phase::PlayingMovie)return;
  if(p->age>120){fail(p,@"谱面预加载超时，未提前显示未准备完成的谱面。");return;}
  if(!p->requested||!p->gate.covered)return;
  if(!attempt([&]{
@@ -148,14 +175,15 @@ void tick(const std::shared_ptr<Run>&p){
  }))fail(p,@"谱面预加载失败，已停止此次开始。请导出诊断日志。");
 }
 }
-bool begin(Runtime&r,void*prefab,void*info,bool covered,bool wait,Arm arm,Finished done){
+bool begin(Runtime&r,void*prefab,void*info,bool covered,bool wait,Arm arm,Finished done,NSString *coveredMoviePath){
  if(!NSThread.isMainThread||current||cut::active()||!r.alive(prefab)||!info||!arm||!done)return false;
- auto p=std::make_shared<Run>(r);p->gate.loadCovered=covered;p->gate.waitReady=wait;p->arm=[arm copy];p->done=[done copy];
- if(!attempt([&]{p->info=p->keep(info);auto g=r.mainGame();p->previousInfo=p->keep(r.get<P>(g,"levelStartInfo"));p->previousBG=p->keep(r.get<P>(g,"background"));if(r.alive(p->previousBG))p->previousBGActive=r.unbox<bool>(r.call(p->previousBG,"get_activeSelf"));}))return false;
+ if(coveredMoviePath&&!coveredMoviePath.isAbsolutePath)return false;
+ auto p=std::make_shared<Run>(r,covered,wait,coveredMoviePath);p->arm=[arm copy];p->done=[done copy];
+ if(!attempt([&]{p->info=p->keep(info);}))return false;
  current=p;PMMetalShadersSetPreloadHold(true);p->last=NSProcessInfo.processInfo.systemUptime;
- p->ticket=cut::begin(r,prefab,false,false,^(cut::Ticket){if(owns(p)){p->gate.cover();request(p);}},^(cut::Ticket,bool ok){if(!owns(p))return;if(ok&&p->gate.finish())finish(p,true);else if(!p->recovering)fail(p,@"黑屏过渡中断，已取消此次开始。");});
+ p->ticket=cut::begin(r,prefab,false,false,^(cut::Ticket){onCovered(p);},^(cut::Ticket,bool ok){if(!owns(p))return;if(ok&&p->gate.finish())finish(p,true);else if(!p->recovering)fail(p,@"黑屏过渡中断，已取消此次开始。");});
  if(!p->ticket){PMMetalShadersSetPreloadHold(false);current.reset();return false;}
- if(!covered)request(p);
+ if(!p->gate.loadCovered)request(p);
  p->clock=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_main_queue());
  dispatch_source_set_timer(p->clock,DISPATCH_TIME_NOW,NSEC_PER_SEC/60,NSEC_PER_MSEC*2);
  std::weak_ptr<Run> weak=p;dispatch_source_set_event_handler(p->clock,^{if(auto owner=weak.lock())tick(owner);});dispatch_resume(p->clock);return true;
@@ -199,6 +227,14 @@ bool blockNotes(Runtime&r,void*notes){
  }
  return false;
 }
-void sceneLoaded(Runtime&r,int scene,int mode){auto p=current;if(p && &p->r==&r&&mode==0&&p->requested){int index=sceneIndex(r,scene);if(index!=12&&!(p->recovering&&index==7))fail(p,@"谱面加载被其他场景切换中断。");}}
+void sceneLoaded(Runtime&r,int scene,int mode){
+ auto p=current;if(!p||&p->r!=&r||mode!=0)return;
+ if(!p->requested){
+  if(p->moviePath)fail(p,@"章节视频启动流程被其他场景切换中断。");
+  return;
+ }
+ int index=sceneIndex(r,scene);
+ if(index!=12&&!(p->recovering&&index==7))fail(p,@"谱面加载被其他场景切换中断。");
+}
 bool active(){return bool(current);}
 }

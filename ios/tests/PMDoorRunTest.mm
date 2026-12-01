@@ -1,6 +1,7 @@
 #import "../PhiMod/Sources/PMDiagnostics.h"
 #import "../PhiMod/Sources/PMDoorRun.h"
 #import "../PhiMod/Sources/PMOSAuthorProgress.h"
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
@@ -46,9 +47,103 @@ static void expectProgress(int failures, int cleared) {
     reader.join();
 }
 
+// Inspect the complete chapter from a fresh disk-backed store. An unexpected key
+// (including score, fail, new or a counter on the wrong door) fails the check.
+static void expectChapter(NSString *chapter, NSDictionary *expected) {
+    PMDoorProgressBarrier();
+    std::thread([=] { @autoreleasepool {
+        auto store = [[PMOSAuthorProgress alloc] initWithRoot:testRoot chapter:chapter];
+        CHECK([[store snapshotValues] isEqualToDictionary:expected]);
+    }}).join();
+}
+
+static void testAttempts() {
+    NSString *chapter = @"attempts";
+    auto armDoor = [&](NSString *door) {
+        CHECK(PMDoorArm(chapter, door, @"song", 2, @"chart-IN", 1, @[@0,@0,@0,@0]));
+    };
+    auto awake = [](NSString *chart) {
+        double hp, delta[4];
+        return PMDoorBeginExactTrack(@"song", 2, chart, &hp, delta);
+    };
+    auto optIn = [&] {
+        armDoor(@"gate");
+        CHECK(PMDoorSetPendingCountAttempt(YES));
+    };
+    uint64_t before = PMOSChapterProgressRevision(chapter);
+    CHECK(!PMDoorSetPendingCountAttempt(YES));
+    NSString *maxID = [@"x" stringByPaddingToLength:52 withString:@"x" startingAtIndex:0];
+    armDoor([maxID stringByAppendingString:@"x"]); CHECK(!PMDoorSetPendingCountAttempt(YES));
+    CHECK(PMDoorSetPendingCountAttempt(NO)); PMDoorCancelPending();
+    armDoor(maxID); CHECK(PMDoorSetPendingCountAttempt(YES)); PMDoorCancelPending();
+    optIn(); CHECK(!PMDoorCommitStartedAttempt()); PMDoorCancelPending();
+    CHECK(!awake(@"chart-IN"));
+    optIn(); CHECK(!awake(@"wrong-chart")); CHECK(!PMDoorCommitStartedAttempt());
+    optIn(); CHECK(awake(@"chart-IN")); PMDoorAbandon(); CHECK(!PMDoorCommitStartedAttempt());
+    optIn(); CHECK(PMDoorSetPendingCountAttempt(NO)); CHECK(awake(@"chart-IN"));
+    CHECK(!PMDoorCommitStartedAttempt()); PMDoorAbandon();
+    optIn(); armDoor(@"replacement"); CHECK(awake(@"chart-IN"));
+    CHECK(!PMDoorCommitStartedAttempt()); PMDoorAbandon();
+    CHECK(PMDoorArmReplay(@"song", 2, @"chart-IN")); CHECK(PMDoorConsumeReplay(@"song", 2, @"chart-IN"));
+    CHECK(!PMDoorCommitStartedAttempt()); PMDoorFinish(YES);
+    for (BOOL clear : {YES,NO}) {
+        optIn(); CHECK(PMDoorSetPendingPreview(YES)); CHECK(awake(@"chart-IN"));
+        CHECK(!PMDoorCommitStartedAttempt()); PMDoorFinish(clear);
+    }
+    expectChapter(chapter, @{});
+    CHECK(PMOSChapterProgressRevision(chapter) == before);
+
+    // Exact Awake alone is not a counted start. Preserve the ordinary clear/new outcome.
+    CHECK(PMDoorArm(@"unstarted", @"gate", @"song", 2, @"chart-IN", 1, @[@0,@0,@0,@0]));
+    CHECK(PMDoorSetPendingCountAttempt(YES)); CHECK(awake(@"chart-IN")); PMDoorFinish(YES);
+    expectChapter(@"unstarted", @{@"door.gate.clear":@1, @"door.gate.new":@1});
+
+    optIn(); CHECK(awake(@"chart-IN"));
+    CHECK(!PMDoorSetPendingCountAttempt(YES));
+    std::thread([] { @autoreleasepool { CHECK(!PMDoorCommitStartedAttempt()); }}).join();
+    CHECK(PMDoorCommitStartedAttempt()); CHECK(!PMDoorCommitStartedAttempt()); PMDoorAbandon();
+    expectChapter(chapter, @{@"door.gate.starts":@1});
+    optIn(); CHECK(awake(@"chart-IN")); CHECK(PMDoorCommitStartedAttempt()); PMDoorFinish(NO);
+    std::thread([] { @autoreleasepool { PMDoorProgressBarrier(); }}).join();
+    before = PMOSChapterProgressRevision(chapter);
+    for (int i = 0; i < 2; ++i) {
+        optIn(); CHECK(awake(@"chart-IN")); CHECK(PMDoorCommitStartedAttempt());
+        PMDoorFinish(YES); PMDoorFinish(YES); CHECK(!PMDoorCommitStartedAttempt());
+    }
+    expectChapter(chapter, @{@"door.gate.starts":@4, @"door.gate.wins":@2, @"door.gate.fail":@1,
+                             @"door.gate.clear":@1, @"door.gate.new":@1});
+    CHECK(PMOSChapterProgressRevision(chapter) > before);
+    expectChapter(@"foreign-attempts", @{});
+
+    // The store uses signed int32. A consumed first-clear return stays consumed.
+    std::thread([=] { @autoreleasepool {
+        auto store = [[PMOSAuthorProgress alloc] initWithRoot:testRoot chapter:chapter];
+        CHECK([store commitValues:@{@"door.gate.starts":@(INT_MAX), @"door.gate.wins":@(INT_MAX),
+                                    @"door.gate.new":@0, @"score":@123}]);
+    }}).join();
+    before = PMOSChapterProgressRevision(chapter);
+    optIn(); CHECK(awake(@"chart-IN")); CHECK(PMDoorCommitStartedAttempt()); PMDoorFinish(YES);
+    expectChapter(chapter, @{@"door.gate.starts":@(INT_MAX), @"door.gate.wins":@(INT_MAX), @"door.gate.fail":@1,
+                             @"door.gate.clear":@1, @"door.gate.new":@0, @"score":@123});
+    CHECK(PMOSChapterProgressRevision(chapter) == before);
+}
+
 int main() {
     @autoreleasepool {
         testRoot = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        testAttempts();
+        // A legacy chapter with only two free keys can still commit its first clear atomically.
+        NSMutableDictionary *full = [NSMutableDictionary new];
+        for (int i=0; i<510; ++i) full[[NSString stringWithFormat:@"old.%d",i]] = @1;
+        std::thread([=] { @autoreleasepool {
+            auto store=[[PMOSAuthorProgress alloc] initWithRoot:testRoot chapter:@"near-limit"];
+            CHECK([store commitValues:full]);
+        }}).join();
+        CHECK(PMDoorArm(@"near-limit", @"gate", @"song", 2, @"chart-IN", 1, @[@0,@0,@0,@0]));
+        double legacyHP, legacyDelta[4];
+        CHECK(PMDoorBeginExactTrack(@"song",2,@"chart-IN",&legacyHP,legacyDelta)); PMDoorFinish(YES);
+        full[@"door.gate.clear"]=@1; full[@"door.gate.new"]=@1;
+        expectChapter(@"near-limit", full);
         double hp = 0, delta[4] = {};
         CHECK(!PMOSCachedChapterFlag(testRoot,1,@"chapter",@"door.gate.clear"));
         // A full preview win/loss runs HP but never enqueues a persistent result.
@@ -145,7 +240,8 @@ int main() {
                 auto store=[[PMOSAuthorProgress alloc]initWithRoot:testRoot chapter:@"chapter"];
                 NSDictionary *v=[store snapshotValues];
                 CHECK(!v[@"door.vortexPreview.clear"]&&!v[@"door.vortexPreview.new"]&&!v[@"door.vortexPreview.fail"]);
-                if(!preview)CHECK([v[@"door.vortexTrial.clear"] intValue]==1 && [v[@"door.vortexTrial.new"] intValue]==1);
+                CHECK(!v[@"door.vortexPreview.wins"] && !v[@"door.vortexPreview.starts"]);
+                if(!preview)CHECK(!v[@"door.vortexTrial.wins"] && !v[@"door.vortexTrial.starts"] && [v[@"door.vortexTrial.clear"] intValue]==1 && [v[@"door.vortexTrial.new"] intValue]==1);
             }}).join();
             if(preview)CHECK([PMDoorPreviewOutcomeSnapshot(@"chapter")[@"clear"] boolValue]);
             else CHECK(!PMDoorPreviewOutcomeSnapshot(@"chapter"));
@@ -199,6 +295,8 @@ int main() {
         std::thread([] { @autoreleasepool {
             auto store=[[PMOSAuthorProgress alloc]initWithRoot:testRoot chapter:@"chapter"];
             int value=-1;CHECK([store readKey:@"door.legacy.new" value:&value] && value==0);
+            NSDictionary *v=[store snapshotValues];
+            CHECK(v && !v[@"door.legacy.wins"] && !v[@"door.legacy.starts"]);
         }}).join();
         // An ordinary door never owns the chapter LIFE ladder. Verify course
         // outcomes change a single revision even when all three keys change.
@@ -221,6 +319,7 @@ int main() {
             auto store=[[PMOSAuthorProgress alloc]initWithRoot:testRoot chapter:@"chapter"];
             NSDictionary *v=[store snapshotValues];
             CHECK([v[@"life.ceiling"] intValue]==1 && [v[@"life.choice"] intValue]==1);
+            CHECK(!v[@"door.course.wins"] && !v[@"door.course.starts"]);
             CHECK([v[@"door.course.clear"] intValue]==1 && [v[@"door.course.fail"] intValue]==1);
             auto other=[[PMOSAuthorProgress alloc]initWithRoot:testRoot chapter:@"other"];
             CHECK([other snapshotValues].count==0);

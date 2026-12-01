@@ -21,13 +21,15 @@ template<class F> bool checked(F work) {
     } @catch (NSException *e) { PMDiagnosticsWrite(e.reason.UTF8String); }
     return false;
 }
-struct Control { P button{}; Press action{}; };
+struct Control { P button{}; Press action{}; P visibilityRoot{}; };
 struct Chrome {
     Runtime &r;
     uint64_t id;
     Route route;
     P host{}, stage{}, parking{}, canvas{}, detail{}, model{}, copy{}, group{}, map{}, backdrop{}, font{};
     std::vector<Control> fixed, detailButtons;
+    P menuController{}, menuCutOut{};
+    bool menuLeaving=false;
     Face face = Face::Hidden;
     bool input = false;
     bool allowList = true;
@@ -142,9 +144,9 @@ void sanitize(Runtime &r,P root) {
         else throw std::runtime_error("Chrome: unreviewed component "+name);
     });
 }
-void registerButton(Chrome &c,P obj,Intent action,int slot=-1,bool copy=false) {
+void registerButton(Chrome &c,P obj,Intent action,int slot=-1,bool copy=false,P visibilityRoot=nullptr) {
     auto &list=copy ? c.detailButtons : c.fixed;
-    list.push_back({c.keep(component(c.r,obj,ui,"Button"),copy),{action,slot}});
+    list.push_back({c.keep(component(c.r,obj,ui,"Button"),copy),{action,slot},visibilityRoot ? c.keep(visibilityRoot) : nullptr});
 }
 P readFont(Runtime &r,P root) {
     P result=nullptr;
@@ -232,9 +234,34 @@ void freshDetail(Chrome &c) {
     active(r,c.copy,true);
 }
 // Preserve the geometry of the serialized menu ancestors (especially the C9
-// bottom bar). Only the ToggleMode branch may leave the dormant hierarchy.
+// bottom bar). Park unrelated branches before activating their parent.
 P selectBranch(Chrome &c,P parent,P child) {
     parkChildren(c,parent); move(c.r,child,parent); active(c.r,parent,true); return parent;
+}
+// MenuFull serializes Collection, Settings, then ToggleMode. Keeping the last
+// sibling last preserves the switch's hit priority over the wide side buttons.
+void prepareMenu(Chrome &c,P full) {
+    Runtime &r=c.r;
+    const bool c8=c.route==Route::C8, phase1=c.route==Route::C9;
+    P owner=find(r,c.host,"SceneControl");
+    c.menuController=c.keep(component(r,owner,c8 ? "" : phase1 ? "Phigros2.Chapter9" : "Phigros2.Chapter9.Scripts",
+        c8 ? "Chapter8SelectMusicControl" : phase1 ? "Chapter9Phase1Control" : "Chapter9Phase2Control"));
+    c.menuCutOut=c.keep(r.get<P>(c.menuController,"cutOut"));
+    P collection=find(r,full,"Collection"), settings=find(r,full,"Settings"), toggle=find(r,full,"ToggleMode");
+    auto side=[&](P branch,Intent action,const char *field){
+        // Stock Start localizes both the transparent sizing Text and the
+        // visible caption. The phase controller itself stays dormant.
+        P text=r.call(r.get<P>(c.menuController,field),"get_LocaleText");
+        for(P label:{branch,find(r,branch,"Background/Text")})
+            r.call(component(r,label,ui,"Text"),"set_text",{"System.String"},{text});
+        registerButton(c,find(r,branch,"Background"),action,-1,false,branch);
+    };
+    side(collection,Intent::Collection,"collectionText");
+    side(settings,Intent::Settings,"settingsText");
+    registerButton(c,toggle,Intent::List);
+    parkChildren(c,full);
+    for(P branch:{collection,settings,toggle}) move(r,branch,full);
+    active(r,full,true);
 }
 #include "PMNativeOSC9Backdrop.inc"
 void bootstrap(Chrome &c) {
@@ -248,7 +275,6 @@ void bootstrap(Chrome &c) {
     c.parking=container(c,c.host,"PMDormantDonors");
     // Never activate UI, Panels or SceneControl to reach a descendant.
     move(r,c.canvas,c.stage);
-    if (!saturn) prepareDetail(c);
     P menu=nullptr;
     if (saturn) {
         back=selectBranch(c,find(r,c.canvas,"Overlay"),back);
@@ -257,11 +283,11 @@ void bootstrap(Chrome &c) {
         registerButton(c,back,Intent::Back);
         P bottom=c8 ? nullptr : find(r,c.canvas,c.route==Route::C9 ? "BottomMenu" : "Menu");
         P full=c8 ? find(r,c.host,"UILowCanvas/MenuFull") : find(r,bottom,"MenuFull");
-        P toggle=find(r,full,"ToggleMode");
-        registerButton(c,toggle,Intent::List);
+        prepareMenu(c,full);
+        prepareDetail(c);
         // The C8 menu is originally under its own full-screen low canvas.
         move(r,full,c.stage);
-        menu=selectBranch(c,full,toggle);
+        menu=full;
         if (bottom) menu=selectBranch(c,bottom,menu);
     }
     parkChildren(c,c.canvas);
@@ -350,7 +376,7 @@ void apply(Chrome &c,Face face,bool input,unsigned mask) {
         bool shown=policy::visible(face,b.action.intent,c.allowList), enabled=policy::enabled(face,input,mask,b.action,c.allowList);
         // Native detail owns layout/slot visibility. Keep inactive native slots
         // inactive; update() may reposition or hide them for a different row.
-        if(list==&c.fixed) active(r,go(r,b.button),shown);
+        if(list==&c.fixed) active(r,b.visibilityRoot ? b.visibilityRoot : go(r,b.button),shown);
         flag(r,b.button,"set_enabled",enabled);
         flag(r,b.button,"set_interactable",enabled);
         if(shown && b.action.intent==Intent::Start) {
@@ -413,6 +439,7 @@ bool resetDetail(Runtime &r,uint64_t visit) {
 }
 Press press(Runtime &r,P button) {
     if(!NSThread.isMainThread || !current || &current->r!=&r || !button) return {};
+    if(current->menuLeaving) return {Intent::Consumed,-1};
     for(auto list:{&current->fixed,&current->detailButtons}) for(const auto &b:*list) {
         if(b.button!=button) continue;
         Press result{Intent::Consumed,-1};
@@ -422,6 +449,46 @@ Press press(Runtime &r,P button) {
         return result;
     }
     return {};
+}
+bool beginSideMenuPress(Runtime &r,P button) {
+    Intent action=press(r,button).intent;
+    if(action!=Intent::Collection && action!=Intent::Settings) return false;
+    Chrome &c=*current;
+    // Retail ToCollection/ToSaturnOS and ToSettings use the same three
+    // operations. Run their iterator on a live chrome MonoBehaviour while
+    // the stock phase controller (which owns progression callbacks) stays cold.
+    c.menuLeaving=true;
+    P info=nullptr, previous=nullptr;
+    bool returnChanged=false;
+    bool started=checked([&]{
+        require(pmnativeosscene::activeRoot(r)==c.host,"Chrome: stale menu visit");
+        P runner=component(r,c.canvas,ui,"GraphicRaycaster");
+        P dest=r.string_new(action==Intent::Collection ? "SaturnOS" : "Setting");
+        P routine=c.route==Route::C8 ? r.call(c.menuController,"TurnToNextScene",{"System.String"},{dest}) :
+            r.stat(r.object_get_class(c.menuController),"TurnToNextScene",{"System.String"},{dest});
+        require(routine && r.alive(c.menuCutOut),"Chrome: missing stock menu transition");
+        // Both stock Back buttons enter Loading, which reads nextScene. A
+        // private donor is not a standalone return destination. SongSelector
+        // restores this custom chapter and its remembered OS face.
+        info=r.klass("GameInformation");
+        previous=r.staticValue<P>(info,"nextScene","System.String");
+        returnChanged=true;
+        r.setStaticValue<P>(info,"nextScene","System.String",r.string_new("SongSelector"));
+        require(r.call(runner,"StartCoroutine",{"System.Collections.IEnumerator"},{routine}),"Chrome: menu transition rejected");
+    });
+    if(!started){
+        if(returnChanged) checked([&]{r.setStaticValue<P>(info,"nextScene","System.String",previous);});
+        c.menuLeaving=false;
+        return false;
+    }
+    // The transition is committed. Cosmetic failures cannot retry navigation.
+    checked([&]{r.stat(r.type(engine,"Object"),"Instantiate",{"UnityEngine.Object"},{c.menuCutOut});});
+    checked([&]{
+        P play=r.staticValue<P>(r.klass("SEPlayer"),"Play","SEPlayer.play");
+        int index=action==Intent::Collection ? 14 : 0;
+        if(play) r.call(play,"Invoke",{"System.Int32"},{&index});
+    });
+    return true;
 }
 void close(Runtime &r,uint64_t visit) {
     if(matches(r,visit)) { dispose(*current); current.reset(); }

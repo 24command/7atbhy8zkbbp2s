@@ -187,6 +187,13 @@ class Session {
  bool shouldApplyGameplay() const {return phase_==Phase::Playing&&coverage_.safe()&&!failed_;}
  Phase phase() const {return phase_;}
  bool excluded() const {return excluded_;}
+ // A phase boundary changes only life rules. Preserve notes, held tails, score
+ // samples and the attempt serial; ordinary live configuration sync sees the new cap.
+ void changeLifePhase(float cap,const std::array<float,4>& delta){
+  if(phase_!=Phase::Playing || !active_.hpEnabled || failed_ || lost_)throw std::logic_error("No live HP attempt");
+  Options next=active_;next.hpMax=cap;next.hpDelta=delta;next.validate();
+  active_.hpMax=requested_.hpMax=cap;active_.hpDelta=requested_.hpDelta=delta;hp_=cap;
+ }
  void seedTrackHP(float value){hp_=std::clamp(value,0.f,active_.hpMax);}
  float hp() const {return hp_;}
  bool trackLost() const {return lost_;}

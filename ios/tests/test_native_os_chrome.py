@@ -131,7 +131,20 @@ class ChromeTests(unittest.TestCase):
                         continue
                     button(canvas+'/Back','Back')
                     menu={23:'UILowCanvas',28:canvas+'/BottomMenu',30:canvas+'/Menu'}[scene]
-                    button(menu+'/MenuFull/ToggleMode','ToSongList')
+                    full=menu+'/MenuFull'
+                    rect, = [d for kind,d in g.components(full) if kind==224]
+                    children=[g.owners[ref(rect,56+i*12)[1]].rsplit('/',1)[1] for i in range(u32(rect,52))]
+                    self.assertEqual(children,['Collection','Settings','ToggleMode'])
+                    button(full+'/ToggleMode','ToSongList')
+                    for name,method,pivot in [('Collection','ToCollection' if scene==23 else 'ToSaturnOS',1),
+                                               ('Settings','ToSettings',0)]:
+                        branch=full+'/'+name
+                        button(branch+'/Background',method)
+                        layout, = [d for kind,d in g.components(branch) if kind==224]
+                        self.assertEqual(struct.unpack_from('<f',layout,len(layout)-8)[0],pivot)
+                        for label in [branch,branch+'/Background/Text']:
+                            g.script(label,658)  # sizing and visible Text
+                            g.script(label,335)  # native ContentSizeFitter
                     if scene==23:
                         bar='SongDetailCanvas/SongCoverPanel/LevelBar/'
                         button(canvas+'/Play','Play')

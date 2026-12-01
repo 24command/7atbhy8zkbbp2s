@@ -19,7 +19,31 @@ struct SceneRuntime {
   T out{};memcpy(&out,&b.value,sizeof(T));return out;
  }
 };
+static void testCoveredMovie(){
+ const Readiness all{true,true,true,true,true};
+ // Even opt-out load/readiness flags cannot bypass the movie contract.
+ Gate movie(false,false,true);
+ assert(!movie.startMovie()&&!movie.endMovie(true)&&!movie.load());
+ assert(movie.cover()&&!movie.load()&&movie.startMovie());
+ assert(!movie.cover()&&!movie.startMovie()&&!movie.load()&&!movie.ready(all));
+ assert(movie.endMovie(true)&&!movie.endMovie(true)&&!movie.ready(all));
+ assert(movie.load()&&!movie.load()&&movie.hold());
+ for(int bits=0;bits<31;++bits){
+  assert(!movie.ready({bool(bits&1),bool(bits&2),bool(bits&4),bool(bits&8),bool(bits&16)}));
+ }
+ assert(movie.ready(all)&&movie.hold()&&movie.finish()&&!movie.hold());
+
+ for(bool abortedByCut:{false,true}){
+  Gate failed(true,true,true);
+  assert(failed.cover()&&failed.startMovie());
+  assert(abortedByCut?failed.fail():failed.endMovie(false));
+  assert(!failed.endMovie(true)&&!failed.load()&&!failed.ready(all)&&!failed.finish());
+ }
+ Gate ordinary;
+ assert(ordinary.cover()&&!ordinary.startMovie()&&ordinary.load());
+}
 int main(){
+ testCoveredMovie();
  SceneRuntime runtime;Box scene{1,4,123},integer{2,4,123},wrongSize{1,8,123};
  bool rejected=false;try{runtime.unbox<int>(&scene);}catch(const std::runtime_error&){rejected=true;}assert(rejected);
  assert(sceneHandle(runtime,&scene)==123);

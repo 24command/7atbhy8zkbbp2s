@@ -12,6 +12,9 @@ done
 clang++ -std=c++17 -fobjc-arc -DPMDOOR_RUN_HOST_TEST -framework Foundation -framework CoreFoundation \
   "$ROOT/tests/PMDoorRunTest.mm" "$ROOT/PhiMod/Sources/PMDoorRun.mm" "$ROOT/PhiMod/Sources/PMOSAuthorProgress.mm" -o "$OUT/doorrun"
 "$OUT/doorrun"
+clang++ -std=c++17 -fobjc-arc -DPMDOOR_RUN_HOST_TEST -framework Foundation -framework CoreFoundation \
+  "$ROOT/tests/PMTimedDoorTransportTest.mm" "$ROOT/PhiMod/Sources/PMDoorRun.mm" "$ROOT/PhiMod/Sources/PMOSAuthorProgress.mm" -o "$OUT/doorrun"
+"$OUT/doorrun"
 # Compile the C VM once for both the portable and Foundation host suites.
 (
   cd "$OUT"

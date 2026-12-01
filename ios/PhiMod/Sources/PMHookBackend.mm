@@ -38,9 +38,11 @@
 #include <cstdio>
 #include <cstdarg>
 #include <chrono>
+#include "../Core/PMTimedLife.hpp"
 #include <cmath>
 #include <functional>
 #include <cstdlib>
+#include "PMExtraSongGameplay.inc"
 namespace {
 using pmbridge::P;
 using pmbridge::Runtime;
@@ -141,6 +143,7 @@ void logProgressSnapshot(Runtime&r,P p,const char*source,uint64_t count){
 }
 #include "PMDoorGameplay.inc"
 #include "PMSongInterruptionGameplay.inc"
+#include "PMTimedLifeGameplay.inc"
 bool bindDoor(Runtime &r,P level,phimod::Options &options,bool interruptionOnly=false){
  const bool hpEligible=!interruptionOnly&&doorPlayEligible(options);
  auto reject=[&](const char *reason){
@@ -254,7 +257,15 @@ void begin(P p){
  phimod::Windows baseline{r.staticValue<float>(jc,"PerfectTimeRange","System.Single"),r.staticValue<float>(jc,"GoodTimeRange","System.Single"),r.staticValue<float>(jc,"BadTimeRange","System.Single")};
   if(!attempt->begin(baseline))throw std::runtime_error("Incomplete hook coverage");
   if(doorProgress==p && PMDoorPlayingPreview()){attempt->excludeRecords();guard.store(true);}
-  if(doorProgress==p){pmchallenge::clearHP(r);pmhp::beginAttempt(attempt->hp());}
+  if(doorProgress==p){
+   pmchallenge::clearHP(r);pmhp::beginAttempt(attempt->hp());
+   if(NSDictionary *profile=PMDoorPlayingTimedProfile()){
+    releaseDoorPhase=timedlife::release;
+    std::array<float,4> rates;
+    for(unsigned i=0;i<rates.size();++i)rates[i]=[profile[@"delta"][i] floatValue];
+    timedlife::begin(currentLevel,p,[profile[@"at"] doubleValue],[profile[@"hp"] floatValue],rates);
+   }
+  }
   else if(options.hpEnabled){attempt->seedTrackHP(pmchallenge::beginTrack(r,p,options.hpMax));pmhp::beginAttempt(attempt->hp());}
   else pmchallenge::clearHP(r);
  if(options.requiresSaveProtection())guard.store(true);
@@ -262,6 +273,9 @@ void begin(P p){
  diagf("ProgressControl.Start armed baseline P=%.4f G=%.4f B=%.4f",baseline.perfect,baseline.good,baseline.bad);
 }
 void onAwake(P self,P mi){
+ if(pmextrasong::track.phase!=pmextrasong::Phase::Armed)pmextrasong::reset(R());
+ timedlife::release();
+ if(timedlife::phase!=timedlife::Phase::idle)timedlife::discard(); // Replaced owner
  songinterruption::gameplay.awake(); // Preserve next pending; retire old native roots/tickets.
  pauseLockedDoor=nullptr;
  abandonBoundDoor();
@@ -286,7 +300,12 @@ void onAwake(P self,P mi){
    inResult=false;resultPresented=false;levelOverStarted=false;loadingMaskCleared=false;
  try{frozenOptions=PMReadOptions([[PMSettings shared] snapshot]);
   if(pmsecretcourse::active()){songinterruption::gameplay.end();frozenOptions=phimod::Options{};}
-  else if(!broken)prepareDoor(R(),self,frozenOptions);
+  else if(!broken && !pmchallenge::variable() && pmextrasong::bind(R(),self)){
+   frozenOptions=phimod::Options{};
+   if(pmextrasong::track.preview)guard.store(true); // survives scene cleanup through results
+   pauseLockedDoor=pmextrasong::track.progress;
+   PMDoorCancelPending();pmstory::cancelLaunch();songinterruption::gameplay.end();
+  }else if(!broken)prepareDoor(R(),self,frozenOptions);
   diagf("LevelControl.Awake options assisted=%d hp=%d hpMax=%.1f hpD=[%.1f,%.1f,%.1f,%.1f]",frozenOptions.assisted(),frozenOptions.hpEnabled,frozenOptions.hpMax,frozenOptions.hpDelta[0],frozenOptions.hpDelta[1],frozenOptions.hpDelta[2],frozenOptions.hpDelta[3]);if(!broken){pmhp::prepare(R(),self,frozenOptions);diagf("HP prepare ok active=%d normalized=%.3f",pmhp::active(),pmhp::normalized());pmmodes::prepare(R(),self,frozenOptions);pmpractice::prepare(R(),frozenOptions);diagf("Chart modes and practice prepare ok");}}catch(const std::exception&e){diagf("LevelControl.Awake prepare failed: %s",e.what());fault(e);}
  if(broken){songinterruption::gameplay.end();pmstory::cancelLaunch();PMDoorCancelPending();}
  diagf("LevelControl.Awake calling original hpActive=%d",pmhp::active());
@@ -299,6 +318,7 @@ void onAwake(P self,P mi){
 void onDestroy(P self,P mi){
  pmnativeblackplay::levelDestroyed(R(),self);
  if(currentLevel && self!=currentLevel){orig<VoidFn>(h::levelDestroy)(self,mi);return;}
+ if(self==currentLevel)pmextrasong::destroyed(R(),self);
  if(self==currentLevel)songinterruption::gameplay.end(); // Only this scene may retire UI/pending.
  // Release OS HUD handles before unrelated cleanup can fail. Never restore Text.
  pmcontent::endGameplayPresentation(R());
@@ -338,7 +358,7 @@ void onProgressStart(P self,P mi){
  }
  if(pmsecretcourse::active())try{pmsecretcourse::level(R(),self);}catch(const std::exception&e){diagf("Secret course entry: %s",e.what());pmsecretcourse::menu(R());}
  diagf("ProgressControl.Start original returned");
- try{begin(self);pmcontent::difficultyGameplayLabel(R(),self);}catch(const std::exception&e){fault(e);}
+ try{pmextrasong::attach(R(),self);begin(self);pmcontent::difficultyGameplayLabel(R(),self);}catch(const std::exception&e){fault(e);}
 }
  void ensureFloorArray(Runtime&r,P info){
  if(!info)return;
@@ -475,7 +495,9 @@ void updateStoryPresentation(P pc){
 }
 void onProgressUpdate(P self,P mi){
  if(pmnativeblackplay::blockProgress(R(),self))return;
+ if(pmextrasong::block(R(),self))return;
  if(songinterruption::tick(songinterruption::Entry::Progress,self))return;
+ if(timedlife::tick(songinterruption::Entry::Progress,self,mi))return;
  uint64_t count=++progressUpdateCalls;bool heartbeat=heartbeatDue(lastProgressHeartbeat,count);
  if(heartbeat)diagf("ProgressControl.Update enter n=%llu",(unsigned long long)count);
  // The native end timer can already be running when the last note drains HP.
@@ -510,8 +532,10 @@ void onProgressUpdate(P self,P mi){
   tickGameplay(R(),self,"HP failure progress");
  {songinterruption::PauseFence terminalFence;
   StoryPauseScope pause(R(),self,false,pmstory::blocksPause,pmsecretcourse::pauseOwner());orig<VoidFn>(h::progressUpdate)(self,mi);}
+ if(pmextrasong::block(R(),self))return;
  // Catch the first clock crossing produced by native Update, before mod work.
  if(songinterruption::tick(songinterruption::Entry::Progress,self))return;
+ if(timedlife::tick(songinterruption::Entry::Progress,self,mi,true))return;
  if(pmsecretcourse::active())try{pmsecretcourse::progressFrame(R(),self);}catch(const std::exception&e){diagf("Secret course end flags: %s",e.what());}
  updateStoryPresentation(self);
  if(heartbeat)diagf("ProgressControl.Update original returned n=%llu",(unsigned long long)count);
@@ -522,8 +546,11 @@ void onProgressUpdate(P self,P mi){
  try{diagnosticTick(R(),self,"ProgressControl.Update");}catch(const std::exception&e){diagf("ProgressControl.Update diagnostic failed: %s",e.what());}
 }
 void onJudgeUpdate(P self,P mi){
+ if(pmextrasong::block(R(),self))return;
  if(pmnativeblackplay::blockJudge(R(),self))return;
  if(songinterruption::tick(songinterruption::Entry::Judge,self))return;
+ if(timedlife::tick(songinterruption::Entry::Judge,self,mi))return;
+ timedlife::JudgeScope courseWindows(songinterruption::Entry::Judge,self);
  if(courseScoreFrozen())return;
  judgeUpdateSeen=true;
  if(pmpractice::entryLoading(R(),R().get<P>(self,"progressControl"))){if(++judgeUpdateCalls==1)diagf("Practice entry: native judging held until range reset");return;}
@@ -546,7 +573,9 @@ void onJudgeUpdate(P self,P mi){
  pmcontent::gameplayPresentationFrame(R());
 }
 void onAddressableAudioUpdate(P self,P mi){
+ if(pmextrasong::block(R(),self))return;
  if(songinterruption::tick(songinterruption::Entry::Audio,self))return;
+ if(timedlife::tick(songinterruption::Entry::Audio,self,mi))return;
  try{if(pmpractice::ownsAudio(R(),self))pmpractice::audioBefore(R(),self);}catch(const std::exception&e){diagf("Practice audio pre-update failed: %s",e.what());}
  orig<VoidFn>(h::audioUpdate)(self,mi);
  try{if(pmpractice::ownsAudio(R(),self))pmpractice::audioAfter(R(),self);}catch(const std::exception&e){diagf("Practice audio post-update failed: %s",e.what());}
@@ -647,6 +676,7 @@ void onScoreUpdate(P self,P mi){
 }
 P onResultInfo(P self,P mi){
  P result=orig<P(*)(P,P)>(h::resultInfo)(self,mi);
+ pmextrasong::captureResult(R(),self,result);
  if(attempt&&attempt->options().noComboScore&&(applying()||inResult))try{float accuracy=0;int total=0;if(readAccuracy(self,accuracy,total)){float value=accuracy*10000.f;R().call(result,"set_Score",{"System.Single"},{&value});}}catch(const std::exception&e){lastError=std::string("No-combo result score: ")+e.what();}
  return result;
 }
@@ -691,6 +721,8 @@ void renderPracticeResult(P self){
  lastError=warnings.empty()?"Practice result displayed; saves remain blocked":warnings;
 }
 P onResultStart(P self,P mi){
+  try{if(P next=pmextrasong::chapterTransition(R(),self))return next;}
+  catch(const std::exception&e){diagf("EXTRA result route: %s",e.what());pmextrasong::reset(R());}
   clearDoorPresentation();
   try{pmunlock::resultStarted(R(),self);}catch(const std::exception&e){diagf("Unlock result owner: %s",e.what());}
   // Keep Unity's real <Start>d__43 coroutine. It owns result-canvas setup,
@@ -715,6 +747,7 @@ P onResultStart(P self,P mi){
  bool onResultMove(P iterator,P mi){
   bool more=orig<JudgeFn>(h::resultMove)(iterator,mi);
   try{pmcontent::difficultyResultLabel(R(),iterator);}catch(const std::exception&e){diagf("Difficulty result display: %s",e.what());}
+  if(!more)try{pmextrasong::finishedResult(R(),iterator);}catch(const std::exception&e){diagf("EXTRA chapter return: %s",e.what());pmextrasong::reset(R());}
   if(!guard.load())return more;
   if(!more){
    resultPresented=true;inResult=false;
@@ -790,6 +823,8 @@ template<class F>bool contentBoundary(const char*stage,F&&work){
  return false;
 }
 void onChapterStart(P self,P mi){
+ const bool extraReturned=pmextrasong::track.phase==pmextrasong::Phase::Returning;
+ if(pmextrasong::track.phase!=pmextrasong::Phase::Idle)pmextrasong::reset(R());
  bool chapterAutoRouted=false;
  bool *const routedResult=&chapterAutoRouted; // ResumeAfterBoot invokes navigate synchronously.
  if(pmsecretcourse::active())contentBoundary("Secret course return",[&]{pmsecretcourse::menu(R());});
@@ -803,7 +838,7 @@ void onChapterStart(P self,P mi){
  orig<VoidFn>(h::chapterStart)(self,mi);
  if(prepared)contentBoundary("Content chapter layout failed",[&]{pmcontent::chapterReady(R(),self);});
  contentBoundary("Chapter unlock layout failed",[&]{pmunlock::chapterReady(R(),self);});
- if(prepared)contentBoundary("Chapter OS boot checkpoint",[&]{
+ if(prepared && !extraReturned)contentBoundary("Chapter OS boot checkpoint",[&]{
   PMChapterOSResumeAfterBoot(^BOOL(NSString *chapter){
    auto &r=R();P cards=r.get<P>(self,"_chapterInfos");
    for(uintptr_t i=0;cards&&i<r.array_length(cards);++i){
@@ -828,8 +863,11 @@ void onCreateNote(P self,int index,bool above,P mi){
  orig<void(*)(P,int,bool,P)>(h::lineCreateNote)(self,index,above,mi);
 }
 void onNoteManager(P self,P mi){
+ if(pmextrasong::block(R(),self))return;
  if(pmnativeblackplay::blockNotes(R(),self))return;
  if(songinterruption::tick(songinterruption::Entry::Notes,self))return;
+ if(timedlife::tick(songinterruption::Entry::Notes,self,mi))return;
+ timedlife::JudgeScope courseWindows(songinterruption::Entry::Notes,self);
  if(pmpractice::entryLoading(R(),self))return;
  if(pmpractice::paused()){try{auto&r=R();ensureFloorArray(r,r.get<P>(self,"levelInformation"));pmpractice::previewFrame(r,self);pmcontent::visuals(r,r.get<P>(self,"progressControl"));}catch(const std::exception&e){diagf("Practice preview failed: %s",e.what());}return;}
  if(applying())try{pmmodes::beginFrame(R(),self);}catch(const std::exception&e){fault(e);}
@@ -884,6 +922,7 @@ void onHoldMove(P self,P mi){
 }
 template<h::Index i>void onNoteMove(P self,P mi){pmfeatures::beforeNoteMove(R(),self,false);orig<VoidFn>(i)(self,mi);pmfeatures::noteMoved(R(),self,false);try{pmcontent::noteMoved(R(),self,false);pmcontent::finishNoteGeometry(R(),self,false);}catch(const std::exception&e){diagf("RPE note visual/skin failed: %s",e.what());}if(applying())try{pmmodes::moved(R(),self);}catch(const std::exception&e){fault(e);}}
 void onNormalStart(P self,P mi){
+ if(pmextrasong::track.phase!=pmextrasong::Phase::Idle)pmextrasong::reset(R());
  // OS scene::play owns a separate native transition, never this list entry.
  PMCancelSongInterruptionLaunch();
  pmstory::captureLaunch();
@@ -935,6 +974,7 @@ void onOSSceneLoaded(SceneValue scene, int32_t mode, P mi) {
  });
 }
 void onOSSceneUnloaded(SceneValue scene, P mi) {
+ timedlife::unload(scene.handle);
  songinterruption::gameplay.unloaded(scene.handle);
  bool owned = os::sceneUnloaded(R(), scene.handle);
  pmnativecoordinator::sceneUnloaded(R(), scene.handle, owned);
@@ -1253,6 +1293,8 @@ bool pmsecretcourse::backendReady(){return ready&&!broken;}
  return YES;
 }
 + (NSDictionary *)practiceCommand:(NSInteger)action {
+ if(pmextrasong::ownsAttempt.load())return @{@"ok":@NO,@"message":@"EXTRA story track owns this attempt"};
+ if(timedlife::phase==timedlife::Phase::holding || timedlife::phase==timedlife::Phase::recovering)return @{ @"ok":@NO,@"message":@"HP phase owns this attempt" };
  if(songinterruption::gameplay.holding())return @{ @"ok":@NO,@"message":@"Song interruption owns this attempt" };
  if(pmsecretcourse::active())return @{@"ok":@NO,@"message":@"Native LIFE course owns this attempt"};
  if(!ready||broken||!rt)return @{ @"ok":@NO,@"message":@"Gameplay backend unavailable" };

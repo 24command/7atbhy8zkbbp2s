@@ -3,6 +3,8 @@
 @class UIView;
 
 NS_ASSUME_NONNULL_BEGIN
+// Verified active Unity view, also shared by the per-run HP counter.
+UIView *_Nullable PMGameplayUnityView(void);
 // Immutable decoded image + Lua declaration. Preparation does no UIKit host work.
 @interface PMPreparedSongInterruption : NSObject
 @property(nonatomic, readonly) double at;

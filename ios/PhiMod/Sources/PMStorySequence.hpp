@@ -31,6 +31,6 @@ public:
 namespace pmstorysequence {
 // Owned by PMDoorRun. No selector, UIKit view or callback is retained.
 extern Handoff<NSDictionary *> handoff;
-BOOL attachToPending(NSString *chapter, NSArray<NSDictionary *> *songs);
+BOOL attachToPending(NSString *chapter, NSArray<NSDictionary *> *songs, BOOL countedStart);
 }
 #endif

@@ -252,7 +252,30 @@ static void callbacksAndLegacy(void) {
     assert(!page.enterScene.declared && !page.entryMovieSeen && page.initialScreen == 0);
 }
 
+static void stagedLaunches(void) {
+    Store store = {0}; store.scene = 3;
+    const char scene[] = BASE "d.edition=4;d.startSong={song=2,difficulty='IN'};"
+      "d.banner={src='extra.PMA',at=0,duration=5};onEnterScene(d);" SCREENS;
+    accepts(scene,&store);
+    assert(!page.enterScene.seen && page.enterScene.edition==4 && page.enterScene.startSong.song==2);
+    store.scene=4; accepts(scene,&store); assert(page.enterScene.seen);
+    rejectsEdit("d.startSong={song=2}","requires banner");
+    rejectsEdit("d.banner={src='../x.png',at=0,duration=5}","local PNG or PMA");
+    rejectsEdit("d.banner={src='video.mp4',at=0,duration=5}","local PNG or PMA");
+    rejectsEdit("d.previewTrack=true", "once=false");
+    rejectsEdit("d.edition=2;d.once=false", "requires once=true");
+    accepts("local at={song=2,difficulty='AT'};challenge{id='trial',song=1,difficulty='IN',"
+      "countAttempts=true,choices={{song=1,difficulty='IN'},at},playAs=at,coveredMovie='launch.MP4',"
+      "tiers={{after=0,hp=5,perfect=0,good=-1,bad=-1,miss=-1}},"
+      "timedHP={at=159,hp=300,perfect=0,good=-1,bad=-5,miss=-10,windows='course'}}",&store);
+    const PMOSChallenge *c=&page.challenges[0];
+    assert(c->countAttempts && c->optionCount==2 && c->options[0].song==1 && c->playAs.song==2);
+    assert(c->tierCount==1 && c->tiers[0].hp==5 && c->timedHP && c->phaseAt==159 && c->phase.hp==300);
+    assert(!strcmp(c->coveredMovie,"launch.MP4") && !store.commits);
+}
+
 int main(void) {
+    stagedLaunches();
     schemaAndOnceRouting(); schemaErrors(); previewScene(); keyAndScreenBounds();
     transitionAndMovieConflicts(); callbacksAndLegacy();
     puts("chapter on-enter scene VM tests passed");

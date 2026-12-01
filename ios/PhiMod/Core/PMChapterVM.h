@@ -168,6 +168,11 @@ typedef struct {
     PMOSChallengeTier tiers[PMOSMaxChallengeTiers]; /* Increasing after, starting at zero. */
     int courseCount, lifeTier; /* 3 visible songs, optional fourth; -1 follows the current chapter-local tier. */
     PMOSChallengeSong course[4];
+    int countAttempts, normalDetail, optionCount, timedHP;
+    PMOSChallengeSong options[PMOSMaxChallengeReplays], playAs;
+    double phaseAt;
+    PMOSChallengeTier phase;
+    char coveredMovie[256];
     int noPause, preview, replayCount;
     PMOSChallengeSong replaySongs[PMOSMaxChallengeReplays];
     int cueStart, cueCount;
@@ -211,6 +216,11 @@ typedef struct {
     double duration; /* Required finite seconds in (0,600]. */
     int seen; /* Load-time progress snapshot; any nonzero value means complete. */
     int once; /* Default true. False is a per-visit scene with no save reads/writes. */
+    int edition; /* Increasing completion value, default 1. */
+    PMOSChallengeSong startSong;
+    char banner[256];
+    double bannerAt, bannerDuration;
+    int previewTrack;
 } PMOSEnterScene;
 /* Entry transitions are immutable declarations, not runtime Lua callbacks.
    Lua loops/functions may generate ordinary frame/image declarations up front.

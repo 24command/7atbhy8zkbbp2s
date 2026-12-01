@@ -95,6 +95,47 @@ static int previewOutcome(lua_State *L) {
 #include "PMChapterPresentation.inc"
 #include "PMChapterCues.inc"
 
+/* Presentation choices and the playable row can be independent without
+   granting access to any chart outside the current chapter. */
+static void challengeStage(lua_State *L, PMOSChallenge *c, int songs) {
+    c->countAttempts = fieldBool(L,"countAttempts");
+    c->normalDetail = fieldBool(L,"normalDetail");
+    if(c->countAttempts && strlen(c->id) > PMOSProgressKeyMax-(sizeof("door..starts")-1))luaL_error(L,"counted challenge id too long");
+    c->optionCount = presentationArray(L,"choices",PMOSMaxChallengeReplays);
+    if (!lua_isnil(L,-1) && !c->optionCount) luaL_error(L,"choices must not be empty");
+    for (int i=0;i<c->optionCount;++i) {
+        lua_rawgeti(L,-1,i+1); challengeMember(L,&c->options[i],songs,"choices"); lua_pop(L,1);
+        for(int j=0;j<i;++j)
+            if(c->options[i].song==c->options[j].song && !strcmp(c->options[i].difficulty,c->options[j].difficulty))
+                luaL_error(L,"duplicate challenge choice");
+    }
+    lua_pop(L,1);
+    lua_getfield(L,1,"playAs");
+    if (!lua_isnil(L,-1)) challengeMember(L,&c->playAs,songs,"playAs");
+    lua_pop(L,1);
+    lua_getfield(L,1,"coveredMovie");
+    if (!lua_isnil(L,-1)) {
+        challengeIntroName(L,c->coveredMovie,sizeof(c->coveredMovie));
+        const char *ext=strrchr(c->coveredMovie,'.');
+        if (!ext || tolower((unsigned char)ext[1])!='m' || c->coveredMovie[0]=='@') luaL_error(L,"coveredMovie expects local .mp4");
+    }
+    lua_pop(L,1);
+    lua_getfield(L,1,"timedHP");
+    if (!lua_isnil(L,-1)) {
+        luaL_checktype(L,-1,LUA_TTABLE);
+        lua_getfield(L,-1,"at"); luaL_checktype(L,-1,LUA_TNUMBER);c->phaseAt=lua_tonumber(L,-1); lua_pop(L,1);
+        if (!isfinite(c->phaseAt)||c->phaseAt<0||c->phaseAt>86400) luaL_error(L,"invalid timedHP.at");
+        lua_getfield(L,-1,"windows");char windows[16];word(L,-1,windows,sizeof(windows));lua_pop(L,1);
+        if (strcmp(windows,"course")) luaL_error(L,"timedHP.windows expects course");
+        c->phase.hp=challengeHP(L,"hp",1);c->phase.perfect=challengeHP(L,"perfect",-10000);
+        c->phase.good=challengeHP(L,"good",-10000);c->phase.bad=challengeHP(L,"bad",-10000);c->phase.miss=challengeHP(L,"miss",-10000);
+        c->timedHP=1;
+    }
+    lua_pop(L,1);
+    if ((c->countAttempts || c->playAs.song || c->optionCount || c->timedHP || c->coveredMovie[0]) &&
+        (c->courseCount || c->replayCount || c->nextSongCount)) luaL_error(L,"staged challenge requires a single HP trial");
+}
+
 static int declareChallenge(lua_State *L) {
     PMOSPage *page = declarationPage(L);
     PMOSSession *s = session(L);
@@ -143,6 +184,7 @@ static int declareChallenge(lua_State *L) {
     if (!c->courseCount) challengeTiers(L, c);
     challengePresentation(L, c, s->songs);
     challengeCues(L, page, c);
+    challengeStage(L,c,s->songs);
 
     c->preview=fieldBool(L,"preview");
     if(c->preview && (c->courseCount || c->nextSongCount || c->replayCount))

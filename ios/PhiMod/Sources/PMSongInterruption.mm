@@ -631,6 +631,8 @@ static void notifyInvalidation(const std::shared_ptr<PMInterruptionPayload>& pay
 void PMSetSongInterruptionEffectHandler(BOOL (^handler)(PMSongInterruptionEffectEvent, UIView *, NSTimeInterval)) {
     if (NSThread.isMainThread) configuredEffect = [handler copy];
 }
+UIView *PMGameplayUnityView(void){return gameHost().view;}
+
 void PMSetSongInterruptionHostGuard(BOOL (^guard)(void), void (^invalidated)(void)) {
     if (!NSThread.isMainThread) return;
     configuredGuard = [guard copy];

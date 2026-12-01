@@ -225,9 +225,57 @@ int main() {
             self.assertIn(guard,api)
         entry=function(COORD,'void tickEntryScene(')
         self.assertLess(entry.index('map::preloadPage('),entry.index('enterSceneClock.claim('))
-        self.assertLess(entry.index('markEntrySceneSeen:'),entry.index('map::displayPage('))
+        # The ordinary route commits before activation. A follow-up instead keeps
+        # the preloaded target inactive until failure, or commits after gameplay starts.
+        follow=function(entry,'if(program.entryFollowup)')
+        ordinary=entry[entry.index(follow)+len(follow):]
+        self.assertLess(entry.index('enterSceneClock.claim('),entry.index(follow))
+        self.assertNotIn('map::displayPage(',follow)
+        self.assertNotIn('markEntrySceneSeen:',follow)
+        self.assertLess(follow.index('playSelection('),follow.index('recoverEntryFollowup('))
+        self.assertLess(ordinary.index('markEntrySceneSeen:'),ordinary.index('map::displayPage('))
+        recovery=function(COORD,'void recoverEntryFollowup(')
+        self.assertIn('!enterSceneClock.committing',recovery)
+        self.assertIn('visit!=token || generation!=epoch || mapID!=owner || mode!=Mode::map',recovery)
+        self.assertLess(recovery.index('enterSceneClock.complete()'),recovery.index('map::displayPage('))
+        self.assertNotIn('markEntrySceneSeen:',recovery)
+        done=function(COORD,'auto finished=^(bool routed)')
+        self.assertIn('recoverEntryFollowup(',function(done,'if(!routed && sameFace())'))
+        self.assertIn('if(routed && extraTicket)[launchProgram markEntrySceneSeen:',done)
         self.assertEqual(COORD.count('map::preloadPage('),1)
         self.assertIn('enterSceneClock.running && !enterSceneClock.committing',entry)
+
+    def test_followup_failure_releases_only_the_claimed_map(self):
+        code = r'''
+#include <cassert>
+#include <cstdint>
+struct Runtime {};
+enum class Mode { map, detail }; Mode mode=Mode::map;
+uint64_t visit=1,generation=2,mapID=3;
+struct Page { struct {int toScreen=7;} enterScene; } page;
+struct {Page *page;} program{&page};
+struct {bool committing=true; void complete(){committing=false;}} enterSceneClock;
+int displays=0, shows=0, leaves=0; bool canDisplay=true, canShow=true;
+namespace map {bool displayPage(Runtime&,uint64_t id,int screen){
+    assert(!enterSceneClock.committing && id==mapID && screen==7); ++displays;return canDisplay;
+}}
+bool presentMap(Runtime&){++shows;return canShow;}
+void leave(Runtime&,bool back){assert(!back);++leaves;}
+''' + function(COORD,'void recoverEntryFollowup(') + r'''
+int main(){Runtime r;
+    recoverEntryFollowup(r,9,2,3); recoverEntryFollowup(r,1,9,3); recoverEntryFollowup(r,1,2,9);
+    mode=Mode::detail; recoverEntryFollowup(r,1,2,3); mode=Mode::map;
+    assert(enterSceneClock.committing && !displays && !shows && !leaves);
+    recoverEntryFollowup(r,1,2,3); recoverEntryFollowup(r,1,2,3);
+    assert(displays==1 && shows==1 && !leaves);
+    enterSceneClock.committing=true;canDisplay=false;recoverEntryFollowup(r,1,2,3);
+    assert(displays==2 && shows==1 && leaves==1);
+    enterSceneClock.committing=true;canDisplay=true;canShow=false;recoverEntryFollowup(r,1,2,3);
+    assert(displays==3 && shows==2 && leaves==2);
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='entry-recovery-') as folder:
+            run_cpp(self,compile_cpp(code,folder,'entry_recovery'))
 
     def test_adoption_and_worker_ownership(self):
         switch=function(MAP,'bool displayPage(')

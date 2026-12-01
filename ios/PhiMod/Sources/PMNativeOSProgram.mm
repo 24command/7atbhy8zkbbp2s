@@ -291,6 +291,28 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
             }
             row[@"replaySongs"] = [entries copy];
         }
+        auto memberEntry = [&](const PMOSChallengeSong &m) -> NSDictionary * {
+            NSMutableDictionary *e=[@{@"songID":order[m.song-1],@"challengeAccess":@YES} mutableCopy];
+            if(m.difficulty[0])e[@"difficulty"]=@(m.difficulty);
+            return [e copy];
+        };
+        if(challenge.optionCount){
+            NSMutableArray *choices=[NSMutableArray arrayWithCapacity:challenge.optionCount];
+            for(int j=0;j<challenge.optionCount;++j)[choices addObject:memberEntry(challenge.options[j])];
+            row[@"choices"]=[choices copy];
+        }
+        if(challenge.normalDetail)row[@"normalDetail"]=@YES;
+        if(challenge.countAttempts)row[@"countAttempts"]=@YES;
+        if(challenge.playAs.song)row[@"playAs"]=memberEntry(challenge.playAs);
+        if(challenge.coveredMovie[0]){
+            NSString *movie=PMOSEntryVideoPath(chapterDir,@(challenge.coveredMovie));
+            if(!movie || ![[NSFileManager.defaultManager attributesOfItemAtPath:movie error:nil][NSFileType] isEqual:NSFileTypeRegular])return fail([NSString stringWithFormat:@"Missing covered launch movie: %s",challenge.coveredMovie]);
+            row[@"coveredMovie"]=movie;
+        }
+        if(challenge.timedHP){const auto &t=challenge.phase;
+            row[@"timedHP"]=@{@"at":@(challenge.phaseAt),@"hp":@(t.hp),@"windows":@"course",
+                              @"delta":@[@(t.perfect),@(t.good),@(t.bad),@(t.miss)]};
+        }
         row[@"showDetail"] = @(challenge.showDetail != 0);
         NSMutableArray *intro = [NSMutableArray array];
         for (int j = 0; j < challenge.introCount; j++) {
@@ -466,6 +488,21 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
     _challengeRows = [challengeRows copy];
     _listSwitchHidden = plan->listSwitchHidden != 0;
     _listFirst = plan->listFirst != 0;
+    const auto &scene=plan->enterScene;
+    if(scene.startSong.song && !scene.seen){
+        NSMutableDictionary *follow=[@{@"sid":order[scene.startSong.song-1], @"sceneTrack":@YES,
+                                        @"preview":@(scene.previewTrack!=0), @"noPause":@YES} mutableCopy];
+        if(scene.startSong.difficulty[0])follow[@"difficulty"]=@(scene.startSong.difficulty);
+        if(scene.banner[0]){
+            NSString *path=PMOSArtPath(chapterDir,@(scene.banner));
+            if(!path || ![[NSFileManager.defaultManager attributesOfItemAtPath:path error:nullptr][NSFileType] isEqual:NSFileTypeRegular])
+                follow[@"launchError"]=@"额外曲目横幅不可用。请检查章节资源后重试。";
+            else follow[@"bannerPath"]=path;
+            follow[@"bannerAt"]=@(scene.bannerAt);follow[@"bannerDuration"]=@(scene.bannerDuration);
+        }
+        if(!PMOSSongVisible(_session,scene.startSong.song))follow[@"launchError"]=@"额外曲目在当前章节不可用。";
+        _entryFollowup=[follow copy];
+    }
     _aspect = plan->aspect;
     _nativeChapter = nativeChapterFlag(*plan, 0);
     _selectedLifeTier = plan->selectedLifeTier;
@@ -496,8 +533,12 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
     if(!_plan->enterScene.declared){completion(NO);return;}
     if(!_plan->enterScene.once){_entrySceneFinished=YES;completion(YES);return;}
     NSString *key=@(_plan->enterScene.key);
+    const int edition=_plan->enterScene.edition ?: 1;
     dispatch_async(_events, ^{
-        BOOL ok=[self->_progress commitValues:@{key:@1}];
+        // Programs own separate queues. A late completion may follow a newer edition's write.
+        BOOL ok=[self->_progress updateValues:^NSDictionary *(NSDictionary *current){
+            return [current[key] intValue]>=edition ? @{} : @{key:@(edition)};
+        }];
         dispatch_async(dispatch_get_main_queue(), ^{if(ok)self->_entrySceneFinished=YES;completion(ok);});
     });
 }

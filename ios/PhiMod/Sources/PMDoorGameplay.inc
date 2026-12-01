@@ -25,7 +25,9 @@ void clearDoorPresentation(){
  endDoorPresentation=nullptr;
  end();
 }
+void (*releaseDoorPhase)()=nullptr;
 void releaseDoorBinding(){
+ if(releaseDoorPhase){auto release=releaseDoorPhase;releaseDoorPhase=nullptr;release();}
  terminalDoorProgress=nullptr;
  doorProgress=nullptr;
  clearDoorPresentation();

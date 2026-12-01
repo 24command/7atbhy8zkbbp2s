@@ -114,6 +114,7 @@ inline bool same(layout::Anchors a, layout::Anchors b) {
 
 #ifdef __OBJC__
 #include "PMNativeOSMapPuzzle.hpp"
+#include "PMNativeOSChrome.hpp"
 #include "PMNativeOSMapFlash.hpp"
 #include "PMNativeOSMapMediaTiming.hpp"
 #include "PMIL2CPP.hpp"
@@ -984,7 +985,14 @@ P anchor(Runtime &r, Visit id, int index) {
 bool owns(Runtime &r, P button) { return owned(r,button) >= 0; }
 bool press(Runtime &r, P button) {
     int index = owned(r,button);
-    if (index < 0) return false;
+    if (index < 0) {
+        // Side buttons share this map dispatcher for pointer and submit. A
+        // pending node animation or drag keeps its input until it completes.
+        if (!current || !matches(r,current->id) || !current->input || current->tap.busy() || current->drag>=0 ||
+            !pmnativechrome::beginSideMenuPress(r,button)) return false;
+        present(r,current->id,true,false,false);
+        return true;
+    }
     Visit id = current->id;
     if (!current->input || current->tap.busy() || !change(r,id,[](Map &){})) return true;
     const Item &item = current->items[index];

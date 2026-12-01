@@ -224,7 +224,7 @@ bool tick(Runtime &, Visit); // call on the scene update while presented
 bool playbackState(Runtime &, Visit, int &screen, double &time, bool &running);
 void *anchor(Runtime &, Visit, int nodeIndex); // borrowed RectTransform on current screen
 bool owns(Runtime &, void *button);
-bool press(Runtime &, void *button); // true consumes only an owned Button, including disabled ones
+bool press(Runtime &, void *button); // consumes map Buttons and accepted map-side menu navigation
 void close(Runtime &, Visit); // before unloading the private scene or destroying Runtime
 }
 #endif

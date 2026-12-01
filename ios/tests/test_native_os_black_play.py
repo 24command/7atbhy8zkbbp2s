@@ -16,6 +16,19 @@ class CoveredPlay(unittest.TestCase):
   self.assertNotIn('StopAllCoroutines',source)
   self.assertIn('if(p->age>30){cut::cancel(p->ticket);finish(p,false)',source)
   self.assertIn('\"LevelBreak\",{\"System.String\"}',source)
+ def test_movie_only_routes_after_success_and_revalidates_actual_info(self):
+  s=(R/'PMNativeOSBlackPlay.mm').read_text('utf-8')
+  covered=s.split('void onCovered(',1)[1].split('bool sample(',1)[0]
+  self.assertIn('PMPresentTransitionMedia(p->moviePath,nil,0,-1,nil,nil,ended)',covered)
+  self.assertIn('ended(NO)',covered)
+  completion=covered.split('auto ended=',1)[1].split('};',1)[0]
+  self.assertIn('!owns(p)||!p->gate.endMovie(completed)',completion)
+  self.assertRegex(completion,r'if\(!completed\)\{fail\([^\n]*?;return;\}')
+  self.assertLess(completion.index('if(!completed)'),completion.index('request(p)'))
+  request=s.split('void request(',1)[1].split('void onCovered(',1)[0]
+  self.assertLess(request.index('p->gate.load()'),request.index('require(p->arm(p->r,p->info)'))
+  self.assertLess(request.index('require(p->arm(p->r,p->info)'),request.index('r.put(g,"levelStartInfo",p->info)'))
+  self.assertLess(request.index('r.put(g,"levelStartInfo",p->info)'),request.index('load(p->r,12)'))
  def test_scene_value_not_a_boxed_int(self):
   s=(R/'PMNativeOSBlackPlay.mm').read_text('utf-8')
   self.assertIn('return sceneHandle(r,r.stat',s)

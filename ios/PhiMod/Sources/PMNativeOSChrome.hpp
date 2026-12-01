@@ -4,11 +4,12 @@ namespace pmnativechrome {
 using pmbridge::Runtime;
 using pmnativeosscene::Route;
 enum class Face { Hidden, Map, Detail };
-enum class Intent { Pass, Consumed, Back, List, Start, Slot };
+enum class Intent { Pass, Consumed, Back, List, Start, Slot, Collection, Settings };
 struct Press { Intent intent=Intent::Pass; int slot=-1; };
 namespace policy {
 constexpr bool visible(Face face, Intent action, bool allowList=true) {
     return action==Intent::Back ? face==Face::Map || face==Face::Detail :
+           (action==Intent::Collection || action==Intent::Settings) ? face==Face::Map :
            action==Intent::List ? allowList && face==Face::Map :
            (action==Intent::Start || action==Intent::Slot) && face==Face::Detail;
 }
@@ -32,6 +33,9 @@ bool present(Runtime&, uint64_t visit, Face, bool input, unsigned slotMask, bool
 bool resetDetail(Runtime&, uint64_t visit);
 // At Button.Press, consume everything except Pass, including gated controls.
 Press press(Runtime&, void *button);
+// Called from the map's input dispatcher after its busy/transition gates.
+// True commits one stock transition. Freeze map input until scene unload.
+bool beginSideMenuPress(Runtime&, void *button);
 // Close map/detail first, then chrome, before unloading the authored scene.
 void close(Runtime&, uint64_t visit);
 }

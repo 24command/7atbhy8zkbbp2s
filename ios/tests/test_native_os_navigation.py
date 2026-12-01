@@ -123,6 +123,12 @@ int audioSyncs=0;void syncMapAudio(Runtime&){++audioSyncs;}
         code += 'namespace pmnativecoordinator {\n'
         code += definition(COORD, 'void normalStart(').replace('chapter.UTF8String?:""', '"kld"') + '\n}\n'
         code += r"""
+namespace pmextrasong {
+ enum class Phase { Idle, Armed };
+ struct { Phase phase=Phase::Idle; } track;
+ int resets=0;
+ void reset(Runtime&) { ++resets; track.phase=Phase::Idle; }
+}
 namespace pmstory {void captureLaunch(){}}
 bool watchingDoorLaunch=false;
 int launches=0,ends=0,gate=0;
@@ -177,6 +183,9 @@ int main(){
  reset();requestedEntry=99;normalStart(runtime,&owner); // stale request isn't pending
  assert(!navigation.wantsOS("kld",false,false,false));
  reset();onNormalStart(&owner,nullptr);assert(launches==1&&ends==1&&canceledInterruptions==1);
+ assert(pmextrasong::resets==0);
+ reset();pmextrasong::track.phase=pmextrasong::Phase::Armed;onNormalStart(&owner,nullptr);
+ assert(pmextrasong::resets==1&&pmextrasong::track.phase==pmextrasong::Phase::Idle&&launches==1);
  reset();gate=1;onNormalStart(&owner,nullptr);
  assert(resume&&launches==0&&ends==0&&navigation.wantsOS("kld",false,false,false));
  resume();assert(launches==1&&ends==1); // observer runs before async detach

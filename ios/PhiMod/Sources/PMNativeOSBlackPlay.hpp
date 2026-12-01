@@ -15,12 +15,28 @@ template<class Runtime> int sceneHandle(Runtime &r,void *boxed){
 // A scene-arrival event alone is never chart readiness. The host supplies all
 // owned resource gates after native initialization. No input/audio before Done.
 struct Readiness {bool scene=false, chart=false, audio=false, visuals=false, features=false;};
-enum class Phase {Closing,Loading,Revealing,Done,Failed};
+enum class Phase {Closing,AwaitingMovieCover,PlayingMovie,MovieComplete,Loading,Revealing,Done,Failed};
 struct Gate {
- Phase phase=Phase::Closing;
- bool covered=false,loadIssued=false,revealIssued=false,waitReady=true,loadCovered=true;
- bool cover(){if(phase!=Phase::Closing&&phase!=Phase::Loading)return false;covered=true;return true;}
- bool load(){if(loadIssued||phase==Phase::Failed||phase==Phase::Done||(loadCovered&&!covered))return false;loadIssued=true;phase=Phase::Loading;return true;}
+ Phase phase;
+ bool covered=false,loadIssued=false,revealIssued=false,waitReady,loadCovered;
+ explicit Gate(bool coveredLoad=true,bool fullReadiness=true,bool movie=false)
+  :phase(movie?Phase::AwaitingMovieCover:Phase::Closing),waitReady(movie||fullReadiness),loadCovered(movie||coveredLoad){}
+ bool cover(){
+  if(phase!=Phase::Closing&&phase!=Phase::AwaitingMovieCover&&phase!=Phase::Loading)return false;
+  covered=true;return true;
+ }
+ bool startMovie(){
+  if(!covered||phase!=Phase::AwaitingMovieCover)return false;
+  phase=Phase::PlayingMovie;return true;
+ }
+ bool endMovie(bool completed){
+  if(phase!=Phase::PlayingMovie)return false;
+  phase=completed?Phase::MovieComplete:Phase::Failed;return true;
+ }
+ bool load(){
+  if((phase!=Phase::Closing&&phase!=Phase::MovieComplete)||(loadCovered&&!covered))return false;
+  loadIssued=true;phase=Phase::Loading;return true;
+ }
  bool ready(Readiness r){
   if(phase!=Phase::Loading||!covered||!r.scene||revealIssued)return false;
   if(waitReady&&!(r.chart&&r.audio&&r.visuals&&r.features))return false;
@@ -38,7 +54,11 @@ namespace pmnativeblackplay {
 using Arm=bool (^)(pmbridge::Runtime&,void *info);
 using Finished=void (^)(bool routed);
 // Accept only from the live native OS scene. prefab is its existing CutOut.
-bool begin(pmbridge::Runtime&,void *prefab,void *info,bool loadCovered,bool waitReady,Arm,Finished);
+// info is the actual chart. A non-nil resolved chapter movie path requires
+// successful, unskippable playback under cover before Arm revalidates info.
+// Movie launches always load covered and wait for every readiness gate.
+bool begin(pmbridge::Runtime&,void *prefab,void *info,bool loadCovered,bool waitReady,Arm,Finished,
+           NSString *coveredMoviePath=nil);
 void levelAwake(pmbridge::Runtime&,void *level);
 void levelInformationReady(pmbridge::Runtime&,void *level);
 void levelDestroyed(pmbridge::Runtime&,void *level);

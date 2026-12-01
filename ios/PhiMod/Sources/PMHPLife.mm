@@ -6,6 +6,7 @@
 #include <chrono>
 #import "PMDiagnostics.h"
 #import <UIKit/UIKit.h>
+#import "PMSongInterruption.h"
 namespace pmhp {
 using pmbridge::P;using pmbridge::Runtime;
 namespace {
@@ -21,6 +22,7 @@ bool enabled=false,finished=false,backgroundOwned=false,textOwned=false;
 float life=0,originalOpacity=0,originalGlow=0,hitFlashAt=-1;
 bool hitPending=false;
 UIView *fallbackFlash=nil;
+UILabel *phaseLabel=nil;
 Color originalMain{},originalCover{},originalText[2]{};
 P target(Runtime&r,uint32_t h){return h?r.gchandle_get_target(h):nullptr;}
 void release(Runtime&r,uint32_t &h){if(h){r.gchandle_free(h);h=0;}}
@@ -89,6 +91,27 @@ std::string loadingStatus(Runtime&r){
  std::string out;P level=target(r,levelRoot);
  if(level&&enabled){out="nativeModCount="+std::to_string(r.get<int>(level,"levelModCount"));for(const auto&load:visualLoads)out+=std::string(" ")+load.key+"="+(load.settled?"settled":load.handle?"pending":"deferred");}
  return out;
+}
+void endPhaseCounter(){[phaseLabel removeFromSuperview];phaseLabel=nil;}
+void phaseCounter(float displayed,float goal){
+ if(!phaseLabel){
+  UIView *host=PMGameplayUnityView();
+  if(!host.window)throw std::runtime_error("HP phase game view unavailable");
+  phaseLabel=[[UILabel alloc] initWithFrame:CGRectMake(0,0,260,60)];
+  phaseLabel.center=CGPointMake(CGRectGetMidX(host.bounds),CGRectGetMidY(host.bounds));
+  phaseLabel.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleRightMargin|UIViewAutoresizingFlexibleTopMargin|UIViewAutoresizingFlexibleBottomMargin;
+  phaseLabel.font=[UIFont monospacedDigitSystemFontOfSize:34 weight:UIFontWeightSemibold];
+  phaseLabel.textAlignment=NSTextAlignmentCenter;phaseLabel.textColor=UIColor.whiteColor;
+  phaseLabel.shadowColor=UIColor.blackColor;phaseLabel.shadowOffset=CGSizeMake(0,1);
+  phaseLabel.userInteractionEnabled=NO;[host addSubview:phaseLabel];
+ }
+ phaseLabel.text=[NSString stringWithFormat:@"HP  %g",double(displayed)];
+ // A pulse also signals the transition when the old and target life coincide.
+ phaseLabel.transform=CGAffineTransformMakeScale(displayed==goal?1.08:1,displayed==goal?1.08:1);
+}
+void changeLifeCap(Runtime&r,float cap){
+ P bar=target(r,barRoot);if(r.alive(bar))r.put(bar,"maximumLife",int(std::ceil(cap)));
+ options.hpMax=cap;life=cap;
 }
 void beginAttempt(float hp){
  life=std::max(0.f,std::isfinite(hp)?hp:options.hpMax);
@@ -284,6 +307,7 @@ void finish(Runtime&r){
  cleanup("failure flash",[&]{destroy(r,flashRoot);});
 }
 void clear(Runtime&r){
+ endPhaseCounter();
  finish(r);
  for(auto&load:visualLoads){cleanup("release optional visual",[&]{P operation=target(r,load.handle);if(operation)r.stat(r.type("UnityEngine.AddressableAssets","Addressables"),"ReleaseInstance",{"UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle<UnityEngine.GameObject>"},{r.object_unbox(operation)});});release(r,load.handle);load.settled=false;}
  nextVisualPoll={};

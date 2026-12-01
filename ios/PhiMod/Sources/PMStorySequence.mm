@@ -15,7 +15,7 @@ BOOL PMStorySequenceArm(NSString *chapter, NSArray<NSDictionary *> *nextSongs) {
             (difficulty && ![difficulty isKindOfClass:NSString.class])) return NO;
         [rows addObject:difficulty.length ? @{@"songID":[sid copy], @"difficulty":[difficulty copy]} : @{@"songID":[sid copy]}];
     }
-    return pmstorysequence::attachToPending(chapter, [rows copy]);
+    return pmstorysequence::attachToPending(chapter, [rows copy], NO);
 }
 
 void PMStorySequenceDiscardHandoff() {
@@ -48,7 +48,7 @@ BOOL PMStorySequenceSelectorReady(NSString *chapter, PMStoryStartSong startSong)
             if (!open || !NSThread.isMainThread) return NO;
             open = NO;
             if (!PMDoorArm(chapter, run[@"door"], group, slot, chart, [run[@"hp"] doubleValue], run[@"delta"])) return NO;
-            armed = PMDoorSetPendingNoPause([run[@"noPause"] boolValue]) && pmstorysequence::attachToPending(chapter, rest);
+            armed = PMDoorSetPendingNoPause([run[@"noPause"] boolValue]) && pmstorysequence::attachToPending(chapter, rest, [run[@"countedStart"] boolValue]);
             if (!armed) PMDoorCancelPending();
             return armed;
         }) && armed;
