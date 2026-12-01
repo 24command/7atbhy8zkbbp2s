@@ -12,6 +12,9 @@ BOOL PMDoorCommitStartedAttempt(void);
 BOOL PMDoorActive(void);
 BOOL PMDoorSetPendingNoPause(BOOL value);
 BOOL PMDoorPlayingNoPause(void);
+BOOL PMDoorIgnoreSongEffectsForPendingRun(void);
+// Read during levelBegin, before Awake consumes the exact pending run.
+BOOL PMDoorPendingIgnoresSongEffects(NSString *chart);
 // After Arm, before native launch. at = song seconds, hp = new cap and life,
 // delta = [Perfect, Good, Bad, Miss], windows = "course". Locks manual pause.
 BOOL PMDoorSetPendingTimedProfile(NSString *group,int slot,NSString *chart,NSDictionary *profile);

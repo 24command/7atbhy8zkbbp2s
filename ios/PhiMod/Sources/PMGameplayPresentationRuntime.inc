@@ -29,6 +29,7 @@ std::vector<std::string> gameplayCharacters(NSString *value){
 void beginGameplayPresentation(Runtime&r){
  clearGameplayPresentation(r);++gameplayPresentationAttempt;
  if(!levelID.length || gameplayPresentationRevision!=PMContentStore.shared.revision)return;
+ if(PMDoorPendingIgnoresSongEffects(levelID))return; // Leave the chart/stock HUD intact for this launch only.
  NSDictionary *config=gameplayPresentationPlans[levelID];
  NSArray *keys=@[@"title",@"difficulty"];
  for(size_t i=0;i<2;++i){

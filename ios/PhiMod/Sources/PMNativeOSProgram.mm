@@ -302,6 +302,7 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
             row[@"choices"]=[choices copy];
         }
         if(challenge.normalDetail)row[@"normalDetail"]=@YES;
+        if(challenge.ignoreSongEffects)row[@"ignoreSongEffects"]=@YES;
         if(challenge.countAttempts)row[@"countAttempts"]=@YES;
         if(challenge.playAs.song)row[@"playAs"]=memberEntry(challenge.playAs);
         if(challenge.coveredMovie[0]){

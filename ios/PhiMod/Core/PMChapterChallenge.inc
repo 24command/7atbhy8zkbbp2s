@@ -100,6 +100,7 @@ static int previewOutcome(lua_State *L) {
 static void challengeStage(lua_State *L, PMOSChallenge *c, int songs) {
     c->countAttempts = fieldBool(L,"countAttempts");
     c->normalDetail = fieldBool(L,"normalDetail");
+    c->ignoreSongEffects = fieldBool(L,"ignoreSongEffects");
     if(c->countAttempts && strlen(c->id) > PMOSProgressKeyMax-(sizeof("door..starts")-1))luaL_error(L,"counted challenge id too long");
     c->optionCount = presentationArray(L,"choices",PMOSMaxChallengeReplays);
     if (!lua_isnil(L,-1) && !c->optionCount) luaL_error(L,"choices must not be empty");
@@ -132,7 +133,7 @@ static void challengeStage(lua_State *L, PMOSChallenge *c, int songs) {
         c->timedHP=1;
     }
     lua_pop(L,1);
-    if ((c->countAttempts || c->playAs.song || c->optionCount || c->timedHP || c->coveredMovie[0]) &&
+    if ((c->ignoreSongEffects || c->countAttempts || c->playAs.song || c->optionCount || c->timedHP || c->coveredMovie[0]) &&
         (c->courseCount || c->replayCount || c->nextSongCount)) luaL_error(L,"staged challenge requires a single HP trial");
 }
 

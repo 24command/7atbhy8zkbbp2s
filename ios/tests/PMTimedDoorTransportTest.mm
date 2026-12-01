@@ -14,7 +14,11 @@ static void begin(){
 int main(){@autoreleasepool {
  NSMutableArray *d=[@[@0,@(-1),@(-5),@(-10)] mutableCopy];
  NSDictionary *p=@{@"at":@159,@"hp":@300,@"delta":d,@"windows":@"course"};
- assert(!attach(p));arm();
+ assert(!PMDoorIgnoreSongEffectsForPendingRun());
+ arm();assert(PMDoorIgnoreSongEffectsForPendingRun());
+ assert(PMDoorPendingIgnoresSongEffects(@"actual AT") && !PMDoorPendingIgnoresSongEffects(@"another chart"));
+ PMDoorCancelPending();assert(!PMDoorPendingIgnoresSongEffects(@"actual AT"));
+ assert(!attach(p));arm();assert(!PMDoorPendingIgnoresSongEffects(@"actual AT"));
  assert(!PMDoorSetPendingTimedProfile(@"group",2,@"actual AT",p));
  assert(!PMDoorSetPendingTimedProfile(@"group",3,@"shown IN",p));
  assert(!PMDoorSetPendingTimedProfile(@"other",3,@"actual AT",p));

@@ -168,7 +168,7 @@ typedef struct {
     PMOSChallengeTier tiers[PMOSMaxChallengeTiers]; /* Increasing after, starting at zero. */
     int courseCount, lifeTier; /* 3 visible songs, optional fourth; -1 follows the current chapter-local tier. */
     PMOSChallengeSong course[4];
-    int countAttempts, normalDetail, optionCount, timedHP;
+    int countAttempts, normalDetail, optionCount, timedHP, ignoreSongEffects;
     PMOSChallengeSong options[PMOSMaxChallengeReplays], playAs;
     double phaseAt;
     PMOSChallengeTier phase;

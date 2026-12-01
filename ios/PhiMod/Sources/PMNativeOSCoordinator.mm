@@ -459,7 +459,8 @@ bool armGameplay(NSDictionary *card,const rows::Start &song){
  if([card[@"replaySongs"] count])return PMDoorArmReplay(song.group,song.slot,song.chartID);
  if(!card[@"challengeID"]){PMDoorCancelPending();pmstory::cancelLaunch();return true;}
  if(!PMDoorArm(chapter,card[@"challengeID"],song.group,song.slot,song.chartID,[card[@"hp"] doubleValue],card[@"delta"]))return false;
- if((card[@"countAttempts"] && !PMDoorSetPendingCountAttempt(YES)) ||
+ if(([card[@"ignoreSongEffects"] boolValue] && !PMDoorIgnoreSongEffectsForPendingRun()) ||
+    (card[@"countAttempts"] && !PMDoorSetPendingCountAttempt(YES)) ||
     (card[@"timedHP"] && !PMDoorSetPendingTimedProfile(song.group,song.slot,song.chartID,card[@"timedHP"])) ||
     !PMDoorSetPendingPreview([card[@"preview"] boolValue]) || !PMDoorSetPendingNoPause([card[@"noPause"] boolValue]) || !PMStorySequenceArm(chapter,card[@"nextSongs"])){
   PMDoorCancelPending();return false;
@@ -477,7 +478,8 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
  if(card[@"playAs"])choice=card[@"playAs"];
  if(!program.visibleBySong[choice[@"songID"]])return false;
  // Interruption is gameplay metadata: validate the playable chart, not the detail choice.
- NSString *interruptionError=program.visibleBySong[choice[@"songID"]][@"interruptionError"];
+ const bool ignoreSongEffects=[card[@"ignoreSongEffects"] boolValue];
+ NSString *interruptionError=ignoreSongEffects ? nil : program.visibleBySong[choice[@"songID"]][@"interruptionError"];
  if(interruptionError.length){PMOSShowLoadError(interruptionError);return false;}
  if(card[@"secretCourse"]){
   NSInteger tier=[card[@"lifeTier"] integerValue];busy=true;
@@ -533,7 +535,7 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
      return extraTicket!=0;
     }
     armed=armGameplay(card,exact);
-    if(armed && !PMArmSongInterruption(program.visibleBySong[exact.chartID][@"interruption"],exact.chartID,exact.slot)){
+    if(armed && !PMArmSongInterruption(ignoreSongEffects ? nil : program.visibleBySong[exact.chartID][@"interruption"],exact.chartID,exact.slot)){
      PMDoorCancelPending();pmstory::cancelLaunch();PMCancelSongInterruptionLaunch();armed=false;
     }
     return armed;

@@ -95,6 +95,11 @@ BOOL PMDoorCommitStartedAttempt(void) {
  });
  return YES;
 }
+BOOL PMDoorIgnoreSongEffectsForPendingRun(void){
+ if(!pending)return NO;
+ NSMutableDictionary *run=[pending mutableCopy];run[@"ignoreSongEffects"]=@YES;pending=[run copy];return YES;
+}
+BOOL PMDoorPendingIgnoresSongEffects(NSString *chart){return [pending[@"ignoreSongEffects"] boolValue] && [pending[@"chart"] isEqual:chart];}
 BOOL PMDoorSetPendingNoPause(BOOL value){
  if(!pending)return NO;
 #ifndef PMDOOR_RUN_HOST_TEST

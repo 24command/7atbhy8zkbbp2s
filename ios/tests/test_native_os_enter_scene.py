@@ -38,6 +38,6 @@ class EntryScene(unittest.TestCase):
   self.assertIn('door.%@.new',door)
  def test_exact_terminal_chart_binding(self):
   p=(ROOT/'PhiMod/Sources/PMNativeOSCoordinator.mm').read_text('utf8')
-  self.assertIn('PMArmSongInterruption(program.visibleBySong[exact.chartID][@"interruption"],exact.chartID,exact.slot)',p)
+  self.assertIn('PMArmSongInterruption(ignoreSongEffects ? nil : program.visibleBySong[exact.chartID][@"interruption"],exact.chartID,exact.slot)',p)
   self.assertIn('PMCancelSongInterruptionLaunch();armed=false;',p)
 if __name__=='__main__':unittest.main()
