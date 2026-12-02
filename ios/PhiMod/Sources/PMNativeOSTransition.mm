@@ -35,11 +35,11 @@ struct Cut {
     Runtime&r;Ticket id;Gate gate;std::vector<uint32_t> pins;
     P visual=nullptr,closing=nullptr,opening=nullptr;
     Load load;Done done;dispatch_source_t clock=nil;
-    double previous=CACurrentMediaTime(); int coveredFrame=-1; bool suspended=false;
+    double previous=CACurrentMediaTime(); int coveredFrame=-1; bool suspended=false,mediaOnly=false,revealOnly=false;
     Cut(Runtime&rt,Ticket ticket,bool covered,bool external):r(rt),id(ticket),gate(covered,external){}
     P keep(P value){require(value,"Chapter OS: cannot retain transition object");auto h=r.gchandle_new(value,false);require(h,"Chapter OS: transition root allocation failed");pins.push_back(h);return value;}
     ~Cut(){for(auto h:pins)r.gchandle_free(h);}
-    void sample(P c,double time){float seconds=float(time);r.call(c,"SampleAnimation",{"UnityEngine.GameObject","System.Single"},{visual,&seconds});}
+    void sample(P c,double time){if(!visual)return;float seconds=float(time);r.call(c,"SampleAnimation",{"UnityEngine.GameObject","System.Single"},{visual,&seconds});}
 };
 std::shared_ptr<Cut> live;Ticket sequence=0;
 id resignObserver=nil,activeObserver=nil;
@@ -70,7 +70,7 @@ void tick(const std::shared_ptr<Cut>&c){
     double now=CACurrentMediaTime(),dt=std::max(0.,now-c->previous);c->previous=now;
     if(c->suspended || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
     if(!checked([&]{
-        require(c->r.alive(c->visual),"Chapter OS: transition object disappeared");
+        require(c->mediaOnly || c->r.alive(c->visual),"Chapter OS: transition object disappeared");
         bool load=c->gate.advance(dt);
         if(c->gate.phase==Phase::Closing)c->sample(c->closing,std::min(coveredAt,c->gate.elapsed));
         else if(c->gate.phase==Phase::Revealing){
@@ -112,18 +112,25 @@ void rememberReveal(Runtime&r){
         }catch(...){if(rootPin)r.gchandle_free(rootPin);if(clipPin)r.gchandle_free(clipPin);destroy(r,root);throw;}
     });
 }
-Ticket begin(Runtime&r,P prefab,bool covered,bool authored,Load load,Done done){
-    if(!NSThread.isMainThread || live || !load || !done || !r.alive(prefab))return 0;
-    rememberReveal(r);if(++sequence==0)++sequence;
+Ticket begin(Runtime&r,P prefab,bool covered,bool authored,Load load,Done done,bool mediaOnly,bool revealOnly){
+    if(!NSThread.isMainThread || live || !load || !done || (mediaOnly ? !(covered && authored) : !r.alive(prefab)))return 0;
+    if(revealOnly && (!authored || !covered || mediaOnly))return 0;
+    if(!mediaOnly)rememberReveal(r);
+    if(++sequence==0)++sequence;
     auto c=std::make_shared<Cut>(r,sequence,covered,authored);
+    c->mediaOnly=mediaOnly;c->revealOnly=revealOnly;
     if(!checked([&]{
-        c->visual=c->keep(clone(r,prefab));c->closing=c->keep(clip(r,c->visual,"CutOut"));
-        persist(r,c->visual);
-        P canvases=r.children(c->visual,r.type("UnityEngine","Canvas"));int order=32766;
-        for(uintptr_t i=0;i<r.array_length(canvases);++i)r.call(r.arrayAt(canvases,int(i)),"set_sortingOrder",{"System.Int32"},{&order});
-        if(donor.r==&r && donor.clip)c->opening=c->keep(r.gchandle_get_target(donor.clip));
-        if(!c->opening)PMDiagnosticsWrite("Chapter OS: stock CutIn unavailable; reverse CutOut fallback");
-        c->sample(c->closing,covered?coveredAt:0);c->load=[load copy];c->done=[done copy];
+        if(!mediaOnly){
+            c->visual=c->keep(clone(r,prefab));c->closing=c->keep(clip(r,c->visual,"CutOut"));
+            persist(r,c->visual);
+            if(revealOnly)flag(r,c->visual,"SetActive",false);
+            P canvases=r.children(c->visual,r.type("UnityEngine","Canvas"));int order=32766;
+            for(uintptr_t i=0;i<r.array_length(canvases);++i)r.call(r.arrayAt(canvases,int(i)),"set_sortingOrder",{"System.Int32"},{&order});
+            if(donor.r==&r && donor.clip)c->opening=c->keep(r.gchandle_get_target(donor.clip));
+            if(!c->opening)PMDiagnosticsWrite("Chapter OS: stock CutIn unavailable; reverse CutOut fallback");
+            c->sample(c->closing,covered?coveredAt:0);
+        }
+        c->load=[load copy];c->done=[done copy];
     })){checked([&]{destroy(r,c->visual);});return 0;}
     live=c;observeCut(c);c->clock=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_main_queue());
     dispatch_source_set_timer(c->clock,DISPATCH_TIME_NOW,NSEC_PER_SEC/60,NSEC_PER_MSEC*2);
@@ -133,7 +140,13 @@ Ticket begin(Runtime&r,P prefab,bool covered,bool authored,Load load,Done done){
 }
 bool request(Ticket id){auto c=live;if(!c||c->id!=id||!c->gate.request())return false;c->sample(c->closing,coveredAt);auto load=c->load;c->load=nil;if(!checked([&]{load(id);}))finish(c,false);return true;}
 bool ready(Ticket id,bool deferReveal){auto c=live;if(!c||c->id!=id||!c->gate.ready())return false;return (c->gate.external||deferReveal)?true:reveal(id);}
-bool reveal(Ticket id,bool animate){auto c=live;if(!c||c->id!=id||!c->gate.reveal())return false;if(!animate)finish(c,true);return true;}
+bool reveal(Ticket id,bool animate){auto c=live;if(!c||c->id!=id||!c->gate.reveal())return false;if(!animate || c->mediaOnly)finish(c,true);
+    else if(c->revealOnly && !checked([&]{
+        // Only now may the requested native reveal cover the already-visible OS.
+        c->sample(c->opening?c->opening:c->closing,c->opening?0:coveredAt);
+        flag(c->r,c->visual,"SetActive",true);
+    }))finish(c,false);
+    return true;}
 void cancel(Ticket id){auto c=live;if(c&&(!id||c->id==id))finish(c,false);}
 bool active(){return live!=nullptr;}
 bool loading(){return live && live->gate.phase==Phase::Loading;}

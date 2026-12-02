@@ -237,7 +237,7 @@ typedef struct {
     PMOSEntryTransitionKind kind;
     PMOSEntryLoad load;
     PMOSEntryReveal reveal; /* Custom only: native CutIn (default), or no extra reveal. */
-    char src[256], screenName[PMOSScreenNameSize];
+    char src[256], sequence[256], screenName[PMOSScreenNameSize];
     int screen; /* Reserved page screen index for timeline, otherwise -1. */
     double duration, at; /* Explicit duration: (0,600]; at: [0,600].
                             Absent video duration means intrinsic end; host must

@@ -29,7 +29,17 @@ class BoundaryTests(unittest.TestCase):
                            ('onSubmit', 'press(R(),self)'), ('onPress', 'press(R(),self)')]:
             body = definition(HOOK, 'void ' + name + '(').split('{', 1)[1].lstrip()
             self.assertTrue(body.startswith('if(pmnativecoordinator::' + call + ')return;'))
-            self.assertEqual(body.count('pmnativecoordinator::'), 1)
+            if name == 'onPress':
+                self.assertEqual(body.count('pmnativecoordinator::'), 2)
+                self.assertLess(body.index('dispatchModButton(self)'), body.index('chapterPlay(R(),self,stock)'))
+                self.assertIn('if(!pmnativecoordinator::chapterPlay(R(),self,stock))stock();', body)
+            elif name == 'onPointerClick':
+                self.assertEqual(body.count('pmnativecoordinator::'), 2)
+                self.assertLess(body.index('blockChallengeButton'),body.index('chapterPointer('))
+                self.assertLess(body.index('chapterPointer('),body.index('h::buttonClick'))
+            else:
+                self.assertEqual(body.count('pmnativecoordinator::'), 2)
+                self.assertLess(body.index('dispatchModButton(self)'),body.index('chapterPlay('))
         unload = definition(HOOK, 'void onOSSceneUnloaded(')
         self.assertLess(unload.index('os::sceneUnloaded'), unload.index('pmnativecoordinator::sceneUnloaded'))
         self.assertLess(unload.index('if (!owned)'), unload.index('orig<'))
@@ -87,7 +97,7 @@ class BoundaryTests(unittest.TestCase):
         content = (SRC / 'PMContentRuntime.mm').read_text('utf-8-sig')
         begin = definition(content, 'static void beginChapterOS(')
         self.assertIn('abortSelectorEntry(r)', begin.split('if(![key hasPrefix:', 1)[1].split('return;', 1)[0])
-        self.assertIn('else {setGameplayPresentations(nil);pmnativecoordinator::abortSelectorEntry(r);}', begin.split('hasChapterScript:', 1)[1])
+        self.assertIn('else {pmnativecoordinator::ordinaryChapter(key);setGameplayPresentations(nil);pmnativecoordinator::abortSelectorEntry(r);}', begin.split('hasChapterScript:', 1)[1])
 
     def test_dispatch_and_scene_lifetime(self):
         # Compile the production entry points with simulated Unity calls. No Apple SDK required.
@@ -121,6 +131,7 @@ struct Runtime {
 int sceneHandle(Runtime&,P value){return *static_cast<int*>(value);}
 void PMDiagnosticsWrite(const char*){}
 void PMDoorDiscardPreviewOutcome(){}
+void stopMenuMedia(){}
 Runtime *game=&runtime;
 int handoffScene=0, actions=0, closes=0, releases=0, ownedButton, retailButton;
 P selector=nullptr, program=nullptr, chapter=nullptr;
@@ -139,7 +150,8 @@ struct NSError {struct {const char *UTF8String;} localizedDescription;};
 using PMNativeOSLoadCompletion=std::function<void(PMNativeOSProgram*,NSError*)>;
 struct { uint32_t cover=0; int handle=0; Runtime *runtime=nullptr;
     NSString *chapter=nullptr; int revision=0; PMNativeOSProgram *program=nullptr;
-    bool loading=false;PMNativeOSLoadCompletion waiter;uint64_t ticket=0; } bridge;
+    bool loading=false,menuAuthored=false;PMNativeOSLoadCompletion waiter;uint64_t ticket=0; } bridge;
+PMNativeOSProgram *takeMenuPlan(Runtime&,int,NSString*,bool &authored){authored=false;return nullptr;}
 int loads=0,binds=0,lifeTier=0;
 bool visible=false,checkpoint=false;
 bool PMChapterOSHasRoutedCheckpoint(NSString*) {return checkpoint;}

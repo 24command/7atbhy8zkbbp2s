@@ -850,6 +850,7 @@ void onChapterStart(P self,P mi){
   },^BOOL(NSString *chapter){*routedResult=[pmcontent::command(@"chapter",chapter,0)[@"ok"] boolValue];return *routedResult;});
  });
  pmnativecoordinator::chapterReady(R(),self,chapterAutoRouted);
+ pmnativecoordinator::chapterMenu(R(),prepared && !chapterAutoRouted?self:nullptr);
 }
 P onSongInfo(P self,int slot,P mi){P value=orig<P(*)(P,int,P)>(h::songInfo)(self,slot,mi);try{pmcontent::levelInfo(R(),self,slot,value);pmunlock::songInfo(R(),self,slot,value);}catch(const std::exception&e){diagf("Content level info: %s",e.what());}return value;}
 P onItemInfo(P self,int slot,P mi){P value=orig<P(*)(P,int,P)>(h::itemInfo)(self,slot,mi);try{pmcontent::levelInfo(R(),R().get<P>(self,"songInfo"),slot,value);pmunlock::itemInfo(R(),self,slot,value);}catch(const std::exception&e){diagf("Content item info: %s",e.what());}return value;}
@@ -966,6 +967,7 @@ void onOSController(P self, P mi) {
 // IL2CPP passes UnityEngine.SceneManagement.Scene by value (one int32 field).
 struct SceneValue { int32_t handle; };
 void onOSSceneLoaded(SceneValue scene, int32_t mode, P mi) {
+ if(mode==0)pmnativecoordinator::chapterSingle(R(),scene.handle);
  pmnativeblackplay::sceneLoaded(R(),scene.handle,mode);
  if (os::sceneLoaded(R(), scene.handle, mode)) return;
  orig<void(*)(SceneValue,int32_t,P)>(h::osSceneLoaded)(scene, mode, mi);
@@ -1055,7 +1057,9 @@ bool dispatchModButton(P self){
  catch(const std::exception&e){lastError=std::string("MOD button: ")+e.what();NSLog(@"[PhiMod] %s",lastError.c_str());}
  return true; // Only an owned clone is consumed. All game buttons pass through.
 }
-void onPress(P self,P mi){if(pmnativecoordinator::press(R(),self))return;if(!dispatchModButton(self))orig<VoidFn>(h::button)(self,mi);}
+void onPress(P self,P mi){if(pmnativecoordinator::press(R(),self))return;if(dispatchModButton(self))return;
+ auto stock=^{orig<VoidFn>(h::button)(self,mi);};
+ if(!pmnativecoordinator::chapterPlay(R(),self,stock))stock();}
 void onPointerClick(P self,P event,P mi){
  if(pmnativecoordinator::pointerClick(R(),self,event))return;
  if(pmchallengeresults::pointerClick(R(),self,event))return;
@@ -1067,11 +1071,20 @@ void onPointerClick(P self,P event,P mi){
   try{P value=R().call(event,"get_button");int button=0;P raw=R().object_unbox(value);if(!raw)throw std::runtime_error("Invalid pointer button");memcpy(&button,raw,sizeof(button));if(button==0)dispatchModButton(self);}
   catch(const std::exception&e){lastError=e.what();}return;
  }
+ // 4.0.4 inlines Press inside both outer handlers (direct UnityEvent.Invoke).
+ // Never retain pooled pointer data across Lua/texture preparation. After a
+ // checked left click the stock Press trampoline performs the same dispatch.
+ if(pmnativecoordinator::chapterPointer(R(),self,event,^{
+     orig<VoidFn>(h::button)(self,R().resolve(R().type("UnityEngine.UI","Button"),"Press"));
+ }))return;
  orig<void(*)(P,P,P)>(h::buttonClick)(self,event,mi);
 }
 void onSubmit(P self,P event,P mi){
  if(pmnativecoordinator::press(R(),self))return;
- if(!dispatchModButton(self))orig<void(*)(P,P,P)>(h::buttonSubmit)(self,event,mi);
+ if(dispatchModButton(self))return;
+ // Retail OnSubmit does not read BaseEventData; preserve its pressed-state tail.
+ if(pmnativecoordinator::chapterPlay(R(),self,^{orig<void(*)(P,P,P)>(h::buttonSubmit)(self,nullptr,mi);}))return;
+ orig<void(*)(P,P,P)>(h::buttonSubmit)(self,event,mi);
 }
 void onCheck(P self,int finger,P mi,h::Index i){
  // Fullscreen positional scope for initial Tap/Flick candidate collection.

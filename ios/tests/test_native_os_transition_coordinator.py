@@ -29,7 +29,8 @@ using P=void*;
 std::vector<std::string> calls;
 int ownerObject=0;
 struct Runtime {
-    int activeScene=17, ownerScene=17;
+    int activeScene=17, ownerScene=17, frame=11;
+    template<class T>T unbox(P p){return *static_cast<T*>(p); }
     bool loadOver=true,lockTouch=false,exit=false,moving=false,sourceAlive=true,visualReady=true,disabled=false;
     bool alive(P p){return p && sourceAlive;}
     P klass(const char*){return this;}
@@ -40,7 +41,7 @@ struct Runtime {
         if(!std::strcmp(name,"get_gameObject"))return p;
         return nullptr;
     }
-    P stat(P,const char*){return &activeScene;}
+    P stat(P,const char*name){return !std::strcmp(name,"get_frameCount")?&frame:&activeScene;}
     template<class T>T staticValue(P,const char* name,const char*){return name[1]=='o' && name[2]=='a' ? loadOver : lockTouch;}
     template<class T>T get(P,const char* name){
         if constexpr(std::is_same_v<T,bool>)return !std::strcmp(name,"exit")?exit:!std::strcmp(name,"isMoving")?moving:!std::strcmp(name,"disableSongSelector")?disabled:false;
@@ -65,7 +66,14 @@ namespace transition {
     void cancel(Ticket);
 }
 transition::Ticket cutTicket=101;
-struct Bridge {bool cover=false;Runtime* runtime=nullptr;} bridge;
+struct Bridge {bool cover=false;Runtime* runtime=nullptr;bool menuAuthored=false;} bridge;
+bool menuOwned=false;bool ownsMenuSelector(Runtime&r,P b){return menuOwned && &r==game && b==selector;}
+void stopMenuMedia(){} void normalStart(Runtime&,P){}
+uint64_t menuMediaID=0;P menuMediaPlan=nullptr;bool mapUnderMedia=false;
+std::function<void()> nextFrame;
+#define dispatch_after(delay,queue,fn) nextFrame=fn
+struct {struct {int applicationState=1;} sharedApplication;} UIApplication;
+constexpr int UIApplicationStateActive=1;
 bool unlockBusy=false;
 bool PMUnlockMediaBusy(){return unlockBusy;}
 namespace pmunlock {
@@ -123,7 +131,7 @@ void cancelRouteCut();
                             (CUT,'void showPreparedTarget('), (CUT,'void finishRouteCut(')):
         code += definition(text, signature) + '\n'
     code += 'namespace transition {void cancel(Ticket id){++cancels;finishRouteCut(id,false);}}\n'
-    for signature in ('void cancelRouteCut(', 'void continueEntrance(', 'void targetReady(', 'void requestCutTarget('):
+    for signature in ('void cancelRouteCut(', 'void continueEntrance(', 'void resumeOnMapFrame(', 'void targetReady(', 'void requestCutTarget('):
         function = definition(CUT, signature)
         function = function.replace('^{', '[=]{')
         function = function.replace('[actions playEntryMovie:^(BOOL completed){reveal();}]',
@@ -185,8 +193,10 @@ void nativeTargetReady(){
 void authoredTargetReady(){
     mapID=22;mode=Mode::entering;authoredPlaying=true;int resumed=0;
     resumeAuthoredLoad=[&](bool yes){assert(yes && targetPrepared && cutTicket);++resumed;};
-    targetReady(runtime);assert(resumed==1 && !resumeAuthoredLoad);
-    assert(!mapVisible && !mapRunning && !mapInput && transition::readyCalls==1 && !transition::revealCalls);
+    targetReady(runtime);assert(resumed==0 && mapUnderMedia && nextFrame);
+    auto pump=nextFrame;pump();assert(!resumed); // timer != a newly rendered frame
+    ++runtime.frame;pump=nextFrame;pump();assert(resumed==1 && !resumeAuthoredLoad);
+    assert(mapVisible && mapRunning && !mapInput && transition::readyCalls==1 && !transition::revealCalls);
     targetReady(runtime);assert(resumed==1); // Media worker alone releases its hold.
 }
 void selectorStaging(){
@@ -267,6 +277,13 @@ void candidateUnlockPriorityAndAccess(){
     assert(!cutTicket && cancels==1 && native==0 && pmcontent::work==0 && pmunlock::accessCalls==2);
     assert(pmunlock::modalCalls==2); // Return cover defers unlock modals until reveal.
 }
+void ownedMediaStaging(){
+    cutTicket=0;mode=Mode::loading;bridge={true,&runtime,true};unlockBusy=menuOwned=true;int native=0;
+    assert(stageSelector(runtime,selector,[&]{++native;}));
+    assert(native==1 && pmunlock::accessCalls==1 && pmunlock::modalCalls==1);
+    pmunlock::allowAccess=false;
+    assert(stageSelector(runtime,selector,[&]{++native;}));assert(native==1 && !bridge.cover);
+}
 void wrongReturnScene(){
     listStaging=true;cutToList=true;mode=Mode::list;++runtime.activeScene;
     assert(stageSelector(runtime,selector) && cancels==1 && !cutTicket && !transition::readyCalls);
@@ -285,6 +302,7 @@ int main(int argc,char**argv){
     else if(test=="legacy-story")legacyStoryOrdering();
     else if(test=="native-update")nativeUpdateAndRestore();
     else if(test=="candidate")candidateCoverConsumesOriginalExactlyOnce();
+    else if(test=="owned-media")ownedMediaStaging();
     else if(test=="candidate-access")candidateUnlockPriorityAndAccess();
     else return 2;
 }
@@ -314,7 +332,7 @@ class CoordinatorTransitionBehavior(unittest.TestCase):
     def test_native_ready_starts_clock_but_input_waits_for_finish(self):
         run_cpp(self, self.executable, 'native-ready')
 
-    def test_authored_continuation_keeps_ready_map_hidden(self):
+    def test_authored_continuation_needs_visible_rendered_noninteractive_map(self):
         run_cpp(self, self.executable, 'authored-ready')
 
     def test_selector_loading_runs_behind_cover_until_stable_ready(self):
@@ -337,15 +355,17 @@ class CoordinatorTransitionBehavior(unittest.TestCase):
 
     def test_existing_unlock_media_and_selector_access_keep_priority(self):
         run_cpp(self, self.executable, 'candidate-access')
+        run_cpp(self, self.executable, 'owned-media')
 
     def test_async_author_preparation_waits_for_foreground(self):
-        authored=definition(CUT, 'void authoredCut(')
-        self.assertLess(authored.index('UIApplicationStateActive'),authored.index('PMPresentTransitionMedia('))
-        self.assertIn('authoredCut(ticket,p,timeline);',authored)
-        deferred=definition(CUT, 'void requestForegroundTarget(')
-        self.assertLess(deferred.index('ticket!=cutTicket'),deferred.index('UIApplicationStateActive'))
-        self.assertLess(deferred.index('UIApplicationStateActive'),deferred.index('transition::request(ticket)'))
-        self.assertIn('requestForegroundTarget(ticket);',deferred)
+        source=(SRC/'PMNativeOSChapterEntry.inc').read_text('utf8')
+        foreground=definition(source, 'static void menuForeground(')
+        self.assertLess(foreground.index('id!=menuMediaID'), foreground.index('UIApplicationStateActive'))
+        self.assertIn('menuForeground(id,work);',foreground)
+        body=definition(source,'static void startMenuMedia(')
+        self.assertLess(body.index('menuForeground(id,'),body.index('PMPresentTransitionMedia('))
+        self.assertLess(body.index('^(void (^resume)(BOOL))'),body.index('stageFromMenu('))
+        self.assertIn('resumeAuthoredLoad=[resume copy]',body)
 
     def test_selector_staging_precedes_stock_input_and_audio(self):
         body = definition(HOOK, 'void onSelector(').split('{', 1)[1].lstrip()

@@ -6,6 +6,7 @@ struct SelectorEntry {
     NSUInteger revision = 0;
     NSString *chapter = nil;
     PMNativeOSProgram *program = nil;
+    bool menuAuthored = false; // One confirmed direct menu -> selector Single request.
     bool loading = false;
     PMNativeOSLoadCompletion waiter = nil; // Set if the live selector arrives first.
     uint32_t cover = 0;

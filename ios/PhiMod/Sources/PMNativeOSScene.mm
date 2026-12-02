@@ -201,6 +201,15 @@ void *activeRoot(Runtime &r) {
     return nullptr;
 }
 
+bool canStageChapterSelector(Runtime &r,Route route){
+    auto d=destination(route);
+    if(!NSThread.isMainThread || !installed || current.target || returning.id || entrance::pending() || !d)return false;
+    if(!matches(r,activeHandle(r),6,"Assets/Phigros2/ChapterSelector/ChapterSelector"))return false;
+    return r.unbox<int>(r.stat(r.type(sceneNS,"SceneManager"),"get_sceneCountInBuildSettings"))>d->index;
+}
+bool stageChapterSelector(Runtime &r,Route route){
+    return canStageChapterSelector(r,route) && requestSingle(r,7)!=nullptr;
+}
 bool isSongSelector(Runtime &r, int handle) { return matches(r, handle, 7, selector); }
 
 static bool leave(Runtime &r, Returned cb, bool toSelector) {

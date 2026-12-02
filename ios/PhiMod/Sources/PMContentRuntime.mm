@@ -672,8 +672,8 @@ static void beginChapterOS(Runtime&r,P selector){
  if(pendingSong.length)return;
  P chapter=r.get<P>(selector,"nowChapterInfo");if(!chapter)return;
  NSString *key=r.string(r.get<P>(chapter,"chapterCode"));
- if(![key hasPrefix:@"pm_"]){pmnativecoordinator::abortSelectorEntry(r);PMStorySequenceDiscardHandoff();return;}
  P challenge=r.get<P>(selector,"challengeSongSelectorControl");if(r.alive(challenge)){P button=r.get<P>(challenge,"selectButton");if(r.alive(button)&&r.unbox<bool>(r.call(r.call(button,"get_gameObject"),"get_activeInHierarchy"))){pmnativecoordinator::abortSelectorEntry(r);PMStorySequenceDiscardHandoff();return;}}
+ if(![key hasPrefix:@"pm_"]){pmnativecoordinator::ordinaryChapter(key);pmnativecoordinator::abortSelectorEntry(r);PMStorySequenceDiscardHandoff();return;}
  PMStoryStartSong launch=^BOOL(NSString *installedID,NSString *difficulty,PMChapterDoorArm arm){
   try{
    if(!NSThread.isMainThread||!runtime||target(*runtime,loadingSelector)!=selector)return NO;
@@ -682,7 +682,7 @@ static void beginChapterOS(Runtime&r,P selector){
  };
  if(PMStorySequenceSelectorReady(key,launch)){pmnativecoordinator::abortSelectorEntry(r);return;}
  if([PMContentStore.shared hasChapterScript:key])pmnativecoordinator::ready(r,selector,key);
- else {setGameplayPresentations(nil);pmnativecoordinator::abortSelectorEntry(r);}
+ else {pmnativecoordinator::ordinaryChapter(key);setGameplayPresentations(nil);pmnativecoordinator::abortSelectorEntry(r);}
 }
 void selectorSceneLoaded(Runtime &r,int handle){
  if(pendingSong.length || !pmstorysequence::handoff.holds(nil))return;
@@ -944,8 +944,11 @@ static void applyExactLevelInfo(Runtime&,NSString *group,NSDictionary *chart,P i
 
 using CheckedCourseMember = BOOL (^)(P, P, int, NSDictionary *, NSString *);
 static BOOL checkedSong(Runtime &r,P selector,NSString *chapter,NSString *installedID,NSString *difficulty,PMChapterDoorArm arm,CheckedCourseMember collect,bool resolveSiblings=false,bool challengeAccess=false){
- if(!installedID.length||playing||pendingSong.length||PMUnlockMediaBusy()||!r.alive(selector)||
+ if(!installedID.length||playing||pendingSong.length||!r.alive(selector)||
     r.get<bool>(selector,"exit")||r.get<bool>(selector,"isMoving"))return NO;
+ // Only read-only row capture for the exact held chapter entry can proceed
+ // under its own media. A checkpoint/start or another modal is still blocked.
+ if(PMUnlockMediaBusy() && !(collect && resolveSiblings && pmnativecoordinator::ownsMenuSelector(r,selector)))return NO;
  P currentChapter=r.get<P>(selector,"nowChapterInfo");
  if(!currentChapter||![r.string(r.get<P>(currentChapter,"chapterCode")) isEqualToString:chapter])return NO;
  NSDictionary *db=[PMContentStore.shared snapshot];

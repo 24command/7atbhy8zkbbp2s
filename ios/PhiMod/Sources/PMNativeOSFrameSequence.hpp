@@ -6,6 +6,7 @@ extern "C" {
 // Call only on a decoder queue. This validates metadata/files, never preloads frames.
 NSObject *PMOSFrameSequenceOpen(NSString *path, NSError **error);
 NSUInteger PMOSFrameSequenceCount(NSObject *sequence);
+NSArray<NSString *> *PMOSFrameSequenceNames(NSObject *sequence); // immutable, validated; identical names share a frame
 double PMOSFrameSequenceDelay(NSObject *sequence);
 CGImageRef PMOSFrameSequenceCopyFrame(NSObject *sequence, NSUInteger index,
                                      NSUInteger maxPixels, NSError **error) CF_RETURNS_RETAINED;

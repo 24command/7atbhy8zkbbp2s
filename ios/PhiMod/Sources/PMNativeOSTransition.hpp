@@ -35,7 +35,7 @@ using Done=void (^)(Ticket,bool);
 void rememberReveal(pmbridge::Runtime&);
 // A short-lived persistent native cut, not a replacement OS scene. sourcePrefab
 // is the source controller's verified cutOut. 'covered' starts at its opaque end.
-Ticket begin(pmbridge::Runtime&,void *sourcePrefab,bool covered,bool authored,Load,Done);
+Ticket begin(pmbridge::Runtime&,void *sourcePrefab,bool covered,bool authored,Load,Done,bool mediaOnly=false,bool revealOnly=false);
 bool request(Ticket); // Author video/timeline has reached its hold marker.
 bool ready(Ticket,bool deferReveal=false);   // Destination scene AND presentation resources are ready.
 bool reveal(Ticket,bool animate=true); // Authored continuation ended.

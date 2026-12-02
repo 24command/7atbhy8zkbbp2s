@@ -124,6 +124,10 @@ static void globalIndicesAndValidation() {
 }
 
 static void boundedDecodeAccounting() {
+    // The presentation is seekable: repeated held samples select the same fully covered frame.
+    assert(timeline::sequenceFrame(-1,1./60,144)==0 && timeline::sequenceFrame(0,1./60,144)==0);
+    assert(timeline::sequenceFrame(1,1./60,144)==60 && timeline::sequenceFrame(1.8,1./60,144)==108);
+    assert(timeline::sequenceFrame(2.4,1./60,144)==143 && timeline::sequenceFrame(600,1./60,144)==143);
     assert(timeline::decodeEdge(4096, 0) == 0);
     assert(timeline::decodeEdge(4096, PMOSMaxNodes + 1) == 0);
     assert(timeline::decodeEdge(4096, 1) == 2048);

@@ -561,6 +561,7 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
 bool wantsOSHome(PMNativeOSProgram *p,NSString *key){
  return navigation.wantsOS(key.UTF8String?:"",p.listFirst,p.listSwitchHidden,PMChapterOSHasRoutedCheckpoint(key));
 }
+#include "PMNativeOSChapterEntry.inc"
 void selectorPreloaded(uint64_t ticket,PMNativeOSProgram *p,NSError *err){
  if(ticket!=bridge.ticket || !bridge.loading)return;
  bridge.loading=false;
@@ -572,6 +573,29 @@ void selectorPreloaded(uint64_t ticket,PMNativeOSProgram *p,NSError *err){
  if(waiter)waiter(p,err);
  else bridge.program=p;
 }
+}
+void chapterMenu(Runtime &r,P owner){if(menuMediaPlan && !cutTicket)stopMenuMedia();cutChecked([&]{bindMenu(r,owner);});}
+bool chapterPlay(Runtime &r,P button,void (^stock)(void)){
+ bool consumed=false;cutChecked([&]{consumed=prepareMenuPress(r,button,stock);});return consumed;
+}
+bool chapterPointer(Runtime &r,P button,P event,void (^stock)(void)){
+ if(!menu.owner || !event)return false;
+ bool consumed=false;cutChecked([&]{
+     if(r.enumValue(r.call(event,"get_button"),"UnityEngine.EventSystems.PointerEventData.InputButton")==0)
+         consumed=prepareMenuPress(r,button,stock);
+ });return consumed;
+}
+void chapterSingle(Runtime &r,int handle){
+ // Consume only the very next Single notification(s), not the next matching
+ // SongSelector. An intervening game/result/other menu invalidates provenance.
+ if(menu.owner)closeMenu(r);
+ if(trip.next==MenuHop::None){if(menuMediaPlan && !cutTicket)stopMenuMedia();return;}
+ if(!cutChecked([&]{
+     if(trip.next==MenuHop::Loading && stockScene(r,handle,5,@"Assets/Phigros2/Loading/Loading.unity"))trip.next=MenuHop::Selector;
+     else if(trip.next==MenuHop::Selector && scene::isSongSelector(r,handle)){trip.next=MenuHop::Arrived;trip.destination=handle;}
+     else trip={};
+ }))trip={};
+ if(trip.next==MenuHop::None && menuMediaPlan && !cutTicket)stopMenuMedia();
 }
 void chapterReady(Runtime &r,P owner,bool automaticallyRouted){
  if(automaticallyRouted || !owner)return;
@@ -603,8 +627,10 @@ void selectorLoaded(Runtime &r,int handle,NSString *key){
  const auto ticket=bridge.ticket;
  // The home policy can read saved Lua progress. Cover the candidate selector
  // until the worker determines its home, even if Start has not supplied rows.
- cutChecked([&]{coverSelector(r,handle);});
- [PMNativeOSProgram loadChapter:key completion:^(PMNativeOSProgram *p,NSError *err){
+ PMNativeOSProgram *menuPlan=takeMenuPlan(r,handle,key,bridge.menuAuthored);
+ if(!menuPlan || wantsOSHome(menuPlan,key))cutChecked([&]{coverSelector(r,handle);});
+ if(menuPlan)selectorPreloaded(ticket,menuPlan,nil);
+ else [PMNativeOSProgram loadChapter:key completion:^(PMNativeOSProgram *p,NSError *err){
      selectorPreloaded(ticket,p,err);
  }];
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{
@@ -614,8 +640,11 @@ void selectorLoaded(Runtime &r,int handle,NSString *key){
      }
  });
 }
+void ordinaryChapter(NSString *key){navigation.chapter(key.UTF8String?:"");}
 void abortSelectorEntry(Runtime &r){
- if(!bridge.cover || mode==Mode::entering || cutTicket)return;
+ if(mode==Mode::entering || cutTicket)return;
+ if(bridge.menuAuthored){bridge.menuAuthored=false;stopMenuMedia();}
+ if(!bridge.cover)return;
  requestedEntry=0;
  releaseEntryCover(r);
 }
@@ -695,11 +724,17 @@ void selectorFrame(Runtime &r,P owner){
      else beginChapterCut(r);
  }) || !requestedEntry)abortSelectorEntry(r);
 }
+bool ownsMenuSelector(Runtime &r,P owner){
+ if(!menuMediaPlan || !authoredPlaying || !resumeAuthoredLoad || bridge.runtime!=&r ||
+    bridge.revision!=PMContentStore.shared.revision || ![menuMediaPlan.chapter isEqual:bridge.chapter])return false;
+ bool same=false;cutChecked([&]{same=bridge.handle && bridge.handle==activeCutScene(r) &&
+     bridge.handle==sceneHandle(r,r.call(r.call(owner,"get_gameObject"),"get_scene"));});return same;
+}
 bool stageSelector(Runtime&r,P owner,void (^nativeUpdate)(void)){
  const bool returningList=listStaging && cutTicket && &r==game;
- const bool candidate=bridge.cover && bridge.runtime==&r && !cutTicket;
+ const bool candidate=(bridge.cover || ownsMenuSelector(r,owner)) && bridge.runtime==&r && !cutTicket;
  if(!returningList && !candidate)return false;
- if(candidate && PMUnlockMediaBusy())return false; // Existing unlock modal keeps its original priority.
+ if(candidate && PMUnlockMediaBusy() && !ownsMenuSelector(r,owner))return false; // Existing unlock modal keeps its original priority.
  if(returningList && mode==Mode::returning)return true; // Wait for the exact AsyncOperation/scene handoff.
  if(!cutChecked([&]{
      int handle=sceneHandle(r,r.call(r.call(owner,"get_gameObject"),"get_scene"));

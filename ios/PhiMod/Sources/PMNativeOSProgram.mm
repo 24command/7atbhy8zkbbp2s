@@ -385,6 +385,11 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
         PMDiagnosticsWrite([NSString stringWithFormat:@"Chapter OS: entry transition unavailable (%@); using native covered entry", message].UTF8String);
     };
     const PMOSEntryTransition &entry = plan->entryTransition;
+    if (entry.sequence[0]) {
+        NSString *path=PMOSLocalMediaPath(chapterDir,@(entry.sequence),@[@"pma"]);
+        if(path && [[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil][NSFileType] isEqual:NSFileTypeRegular])_entrySequencePath=[path copy];
+        else transitionFailure(@"Missing entry timeline sequence");
+    }
     if (entry.kind == PMOSEntryTransitionVideo) {
         NSString *path = PMOSEntryVideoPath(chapterDir, [NSString stringWithUTF8String:entry.src]);
         if (!path || ![[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil][NSFileType]

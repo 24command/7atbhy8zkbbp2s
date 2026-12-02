@@ -230,6 +230,13 @@ static void callbackIsolation(void) {
 }
 
 int main(void) {
+    accepts("screen('home');entryTransition{kind='timeline',sequence='test.PMA',duration=2.4,load='covered',at=1,reveal='none'}");
+    assert(page.initialScreen==0 && page.entryTransition.screen==-1 && !strcmp(page.entryTransition.sequence,"test.PMA"));
+    assert(page.entryTransition.load==PMOSEntryLoadCovered && page.entryTransition.at==1 && page.entryTransition.reveal==PMOSEntryRevealNone);
+    rejects("entryTransition{kind='timeline',sequence='../bad.pma',duration=2}","local .pma basename");
+    rejects("entryTransition{kind='timeline',sequence='still.png',duration=2}","local PMA manifest");
+    rejects("entryTransition{kind='timeline',sequence='a.pma',screen='intro',duration=2}","alternative to screen");
+    rejects("entryTransition{kind='native',sequence='a.pma'}","alternative to screen");
     defaultsAndVideo(); timeline(); transitionTimeCeiling(); invalidSchemas(); callbackIsolation();
     puts("chapter entry transition VM tests passed");
     return 0;

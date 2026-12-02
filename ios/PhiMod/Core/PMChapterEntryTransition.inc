@@ -72,6 +72,9 @@ static int declareEntryTransition(lua_State *L) {
             hasReveal = 1;
         } else if (!strcmp(field, "src")) {
             entryText(L, -1, "src", value.src, sizeof(value.src));
+        } else if (!strcmp(field, "sequence")) {
+            if (!readPMASource(L,-1,value.sequence,sizeof(value.sequence)))
+                return luaL_error(L,"entryTransition sequence requires a local PMA manifest");
         } else if (!strcmp(field, "screen")) {
             entryText(L, -1, "screen", value.screenName, sizeof(value.screenName));
             if (!presentationUTF8((const unsigned char *)value.screenName))
@@ -93,8 +96,10 @@ static int declareEntryTransition(lua_State *L) {
         if (!entryVideoName(value.src))
             return luaL_error(L, "entryTransition video requires a local MP4 or MOV src basename");
     } else if (value.src[0]) return luaL_error(L, "entryTransition src is only valid for video");
+    if (value.sequence[0] && (value.kind != PMOSEntryTransitionTimeline || value.screenName[0]))
+        return luaL_error(L,"entryTransition sequence is a timeline alternative to screen");
     if (value.kind == PMOSEntryTransitionTimeline) {
-        if (!value.screenName[0]) return luaL_error(L, "entryTransition timeline requires screen");
+        if (!value.sequence[0] && !value.screenName[0]) return luaL_error(L, "entryTransition timeline requires screen");
         if (!value.hasDuration) return luaL_error(L, "entryTransition timeline requires duration");
     } else if (value.screenName[0]) return luaL_error(L, "entryTransition screen is only valid for timeline");
     if (value.hasDuration && value.kind == PMOSEntryTransitionNative)
@@ -113,7 +118,7 @@ static int declareEntryTransition(lua_State *L) {
 
 static void resolveEntryTransition(lua_State *L, PMOSPage *page) {
     PMOSEntryTransition *entry = &page->entryTransition;
-    if (entry->kind == PMOSEntryTransitionTimeline) {
+    if (entry->kind == PMOSEntryTransitionTimeline && !entry->sequence[0]) {
         entry->screen = findScreen(page->names, page->screens, entry->screenName);
         if (entry->screen < 0) luaL_error(L, "unknown entryTransition screen: %s", entry->screenName);
         int count = 0;

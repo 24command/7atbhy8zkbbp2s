@@ -54,6 +54,35 @@ int main(){
 }
 """)
 
+    def test_adjacent_menu_handoff_is_not_a_per_chapter_preference(self):
+        self.check_cpp(r"""
+using pmnativeosnavigation::Visit;
+int main(){
+ const char *menu="Assets/Phigros2/ChapterSelector/ChapterSelector.unity";
+ for(bool homeList:{true,false}) for(bool os:{true,false}) {
+   Visit v;v.chapter("alpha");
+   if(os){v.presentedList("alpha",true,true,true);v.presentedOS("alpha");}
+   else {v.presentedOS("alpha");v.presentedList("alpha",true,true,true);}
+   v.expectPreviewReturn("alpha");v.chapterReady(6,menu,true,false);
+   assert(!v.expectsPreviewReturn("alpha"));
+   // Preloading a different card isn't selecting it, nor can a duplicate menu Start erase the handoff.
+   assert(v.wantsOS("other",homeList,false,false)==!homeList);
+   v.chapterReady(6,menu,true,false);
+   assert(v.wantsOS("alpha",homeList,false,false)==os);
+   v.chapter("alpha");assert(v.wantsOS("alpha",homeList,false,false)==os);
+   v.chapterReady(6,menu,true,false);v.chapter("other");v.chapterReady(6,menu,true,false);
+   assert(v.wantsOS("alpha",homeList,false,false)==!homeList);
+   Visit restarted;assert(restarted.wantsOS("alpha",homeList,false,false)==!homeList);
+ }
+}
+""")
+        ordinary=definition((SRC/'PMContentRuntime.mm').read_text('utf8'),'static void beginChapterOS(')
+        self.assertLess(ordinary.index('challengeSongSelectorControl'),ordinary.index('ordinaryChapter(key)'))
+        self.assertEqual(ordinary.count('ordinaryChapter(key)'),2) # retail & no-script chapters
+        end=definition((SRC/'PMNativeOSManualTransition.inc').read_text('utf8'),'void finishRouteCut(')
+        self.assertIn('ok && cutToList && targetPrepared',end)
+        self.assertLess(end.index('cutTicket=0'),end.index('if(listRevealed)normalStart('))
+
     def test_new_chapter_verified_clear_and_checkpoint_precedence(self):
         self.check_cpp(r"""
 int main(){
@@ -71,9 +100,15 @@ int main(){
  v.chapterReady(5,menu,true,false);assert(!v.wantsOS("kld",false,false,false));
  v.chapterReady(6,"Assets/Fake/ChapterSelector.unity",true,false);
  assert(!v.wantsOS("kld",false,false,false));
- v.chapterReady(6,menu,true,false);assert(v.wantsOS("kld",false,false,false));
+ v.expectPreviewReturn("kld");v.chapterReady(6,menu,true,false);
+ assert(!v.expectsPreviewReturn("kld"));
+ assert(!v.wantsOS("kld",false,false,false)); // ordinary exit -> same chapter, even for OS-first
+ assert(v.wantsOS("kld",false,false,true) && v.wantsOS("kld",false,true,false));
+ v.chapter("kld");assert(!v.wantsOS("kld",false,false,false));
  v.presentedOS("kld");v.chapterReady(6,menu,true,false);
- assert(!v.wantsOS("kld",true,false,false)); // fresh list-first also restored
+ assert(v.wantsOS("kld",true,false,false)); // OS exit -> same chapter, even for list-first
+ v.chapter("official");v.chapterReady(6,menu,true,false);
+ assert(!v.wantsOS("kld",true,false,false)); // do not store preferences per chapter
  v.presentedList("kld",true,true,true);v.chapter("other");v.chapter("kld");
  assert(v.wantsOS("kld",false,false,false)); // in-selector chapter change clears
  v.presentedList("",true,true,true);v.presentedOS("");
@@ -260,11 +295,12 @@ int main(){
  r.index=6;r.path="Assets/Fake/ChapterSelector.unity";chapterReady(r,&r,false);retained();
  r.path="Assets/Phigros2/ChapterSelector/ChapterSelector.unity";
  r.fail=true;chapterReady(r,&r,false);retained();
- r.fail=false;int previousClears=pmcontent::clears;chapterReady(r,&r,false);assert(navigation.wantsOS("kld",false,false,false));assert(pmcontent::clears==previousClears+1);
- // A rejected automatic story route leaves the real menu: next visit uses home.
+ r.fail=false;int previousClears=pmcontent::clears;chapterReady(r,&r,false);retained();assert(pmcontent::clears==previousClears+1);
+ // A rejected automatic route leaves a real menu: keep only the adjacent return.
  navigation.presentedOS("kld");chapterReady(r,&r,true);
  assert(navigation.wantsOS("kld",true,false,false));
- chapterReady(r,&r,false);assert(!navigation.wantsOS("kld",true,false,false));
+ chapterReady(r,&r,false);assert(navigation.wantsOS("kld",true,false,false));
+ navigation.chapter("other");chapterReady(r,&r,false);assert(!navigation.wantsOS("kld",true,false,false));
 }
 """
         self.check_cpp(code)

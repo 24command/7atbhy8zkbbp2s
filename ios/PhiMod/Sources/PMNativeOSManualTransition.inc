@@ -5,7 +5,15 @@ template<class F> bool cutChecked(F work) {
     @catch(NSException *e){PMDiagnosticsWrite(e.reason.UTF8String);}return false;
 }
 int activeCutScene(Runtime &r){return sceneHandle(r,r.stat(r.type("UnityEngine.SceneManagement","SceneManager"),"GetActiveScene"));}
-bool authoredPlaying=false,entryStoryPlaying=false,timelinePreparing=false;
+bool authoredPlaying=false,entryStoryPlaying=false,mapUnderMedia=false;
+uint64_t menuMediaID=0;
+PMNativeOSProgram *menuMediaPlan=nil;
+void stopMenuMedia(){
+    if(!menuMediaPlan)return;
+    ++menuMediaID;menuMediaPlan=nil;
+    if(authoredPlaying){authoredPlaying=false;PMCancelUnlockMedia();}
+    auto resume=resumeAuthoredLoad;resumeAuthoredLoad=nil;if(resume)resume(NO);
+}
 void tickPreparedReveal(Runtime *runtime,transition::Ticket ticket,uint64_t mapVisit){
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,16*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
         if(ticket!=cutTicket || mapVisit!=mapID || !targetPrepared || cutToList)return;
@@ -20,7 +28,7 @@ void showPreparedTarget(Runtime&r){
     tickPreparedReveal(&r,cutTicket,mapID);
     // A captured stock entrance frame must not cover the now-ready OS behind CutIn.
     P mask=r.get<P>(r.mainGame(),"sceneSwitchMask");
-    if(r.alive(mask) && r.call(mask,"get_texture")){
+    if(r.alive(mask) && (authoredPlaying || r.call(mask,"get_texture"))){
         float transparent[4]={};r.call(mask,"set_texture",{"UnityEngine.Texture"},{nullptr});
         r.call(mask,"set_color",{"UnityEngine.Color"},{transparent});
     }
@@ -28,12 +36,16 @@ void showPreparedTarget(Runtime&r){
 void finishRouteCut(transition::Ticket ticket,bool ok){
     if(ticket!=cutTicket)return;
     auto resume=resumeAuthoredLoad;auto revealed=mapRevealed;
+    const bool listRevealed=ok && cutToList && targetPrepared && mode==Mode::list && selector;
     cutTicket=0;resumeAuthoredLoad=nil;mapRevealed=nil;
-    bool mediaOwned=authoredPlaying||entryStoryPlaying;authoredPlaying=false;entryStoryPlaying=false;timelinePreparing=false;targetPrepared=false;listStaging=false;stableListFrames=0;
+    bool mediaOwned=authoredPlaying||entryStoryPlaying;authoredPlaying=false;entryStoryPlaying=false;menuMediaPlan=nil;++menuMediaID;mapUnderMedia=false;targetPrepared=false;listStaging=false;stableListFrames=0;
     if(mediaOwned)PMCancelUnlockMedia();
     if(resume)resume(NO);
     releaseEntryCover(*game);
-    if(ok){if(revealed)revealed();return;}
+    if(ok){
+        if(listRevealed)normalStart(*game,selector); // Before a first-frame stock Back can detach it.
+        if(revealed)revealed();return;
+    }
     PMDiagnosticsWrite("Chapter OS: transition cancelled; restoring the current usable page");
     if(mode==Mode::listCut)mode=Mode::list;
     else if(mode==Mode::mapCut || (mapID && scene::activeRoot(*game))){
@@ -48,7 +60,7 @@ void continueEntrance(Runtime&r,bool animate=true){
     auto reveal=^{
         if(ticket!=cutTicket)return;
         entryStoryPlaying=false;
-        if(!cutChecked([&]{showPreparedTarget(*game);transition::reveal(ticket,animate);}))cancelRouteCut();
+        if(!cutChecked([&]{if(!mapUnderMedia)showPreparedTarget(*game);transition::reveal(ticket,animate);}))cancelRouteCut();
     };
     // Preserve legacy onEnterMovie ordering: story first, then reveal the map.
     // The target is already ready, so a long story does not consume the load timeout.
@@ -59,11 +71,31 @@ void continueEntrance(Runtime&r,bool animate=true){
     }
     reveal();
 }
+// Readiness means resources are mounted, not that Unity has rendered the map.
+// Keep the authored marker held and input locked through a later render frame.
+void resumeOnMapFrame(Runtime *rt,transition::Ticket ticket,int frame){
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,16*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        if(ticket!=cutTicket || !mapUnderMedia || !resumeAuthoredLoad)return;
+        if(!cutChecked([&]{
+            if(!scene::activeRoot(*rt))throw std::runtime_error("Chapter OS: map lost before reveal");
+            if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive ||
+               rt->unbox<int>(rt->stat(rt->type("UnityEngine","Time"),"get_frameCount"))==frame){
+                resumeOnMapFrame(rt,ticket,frame);return;
+            }
+            auto resume=resumeAuthoredLoad;resumeAuthoredLoad=nil;resume(YES);
+        }))cancelRouteCut();
+    });
+}
 void targetReady(Runtime&r){
     if(!cutTicket || targetPrepared)return;
     auto ticket=cutTicket;targetPrepared=true;
     if(!transition::ready(ticket,true)){cancelRouteCut();return;}
-    if(authoredPlaying){auto resume=resumeAuthoredLoad;resumeAuthoredLoad=nil;if(resume)resume(YES);}
+    if(authoredPlaying){
+        if(!resumeAuthoredLoad || !cutChecked([&]{
+            releaseEntryCover(r);showPreparedTarget(r);mapUnderMedia=true;
+            resumeOnMapFrame(&r,ticket,r.unbox<int>(r.stat(r.type("UnityEngine","Time"),"get_frameCount")));
+        }))cancelRouteCut();
+    }
     else continueEntrance(r);
 }
 void pollPreparedMap(Runtime *runtime,uint64_t token,uint64_t epoch,transition::Ticket ticket){
@@ -108,76 +140,31 @@ void requestCutTarget(transition::Ticket ticket){
         enter(r);if(mode!=Mode::entering)throw std::runtime_error("Chapter OS: OS transition rejected");
     }
 }
-void requestForegroundTarget(transition::Ticket ticket){
-    if(ticket!=cutTicket)return;
-    if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{requestForegroundTarget(ticket);});return;
-    }
-    transition::request(ticket);
-}
-void authoredCut(transition::Ticket ticket,PMNativeOSProgram *p,PMNativeOSEntryTimeline *timeline){
-    if(ticket!=cutTicket)return;
-    // An async image preparation can finish while the app is inactive. Do not
-    // mistake a temporarily unavailable presentation window for a bad animation.
-    if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{authoredCut(ticket,p,timeline);});return;
-    }
-    const auto &config=p.page->entryTransition;
-    double marker=config.load==PMOSEntryLoadEnd?-1:config.at;
-    authoredPlaying=true;
-    void (^sample)(double)=nil;if(timeline)sample=^(double t){[timeline sample:t];};
-    const bool nativeReveal=config.reveal!=PMOSEntryRevealNone;
-    BOOL accepted=PMPresentTransitionMedia(p.transitionPath,timeline.view,config.duration,marker,
-        sample,
-        ^(void (^resume)(BOOL)){
-            if(ticket!=cutTicket){resume(NO);return;}
-            resumeAuthoredLoad=[resume copy];
-            if(!transition::request(ticket)){resumeAuthoredLoad=nil;resume(NO);}
-        },^(BOOL completed){
-            if(ticket!=cutTicket)return;
-            authoredPlaying=false;
-            if(!completed)PMDiagnosticsWrite("Chapter OS: authored transition unavailable; using native reveal");
-            if(targetPrepared)continueEntrance(*game,!completed || nativeReveal);
-            else cancelRouteCut();
-        });
-    if(!accepted){authoredPlaying=false;requestForegroundTarget(ticket);}
-}
 void beginRouteCut(Runtime&r,Mode direction,bool autoEntry){
     if(cutTicket)return;
     mode=direction;cutToList=direction==Mode::mapCut;targetPrepared=false;stableListFrames=0;
     if(cutToList)syncMapAudio(r); // Freeze source audio now; cancellation resumes the same cursor.
     PMNativeOSProgram *p=program;
-    bool authored=autoEntry && p.page->entryTransition.declared && p.page->entryTransition.kind!=PMOSEntryTransitionNative && !p.transitionError;
+    // A matching program on a gameplay/result return is NOT a chapter-menu tap.
+    bool authored=autoEntry && bridge.menuAuthored && bridge.runtime==&r &&
+        bridge.revision==revision && [bridge.chapter isEqual:chapter] &&
+        authoredPlaying && resumeAuthoredLoad && menuMediaPlan==p;
+    bridge.menuAuthored=false;
     if(p.transitionError)PMDiagnosticsWrite(p.transitionError.UTF8String);
     if(!cutChecked([&]{
         P owner=cutSource(r,direction);
         if(sceneHandle(r,r.call(r.call(owner,"get_gameObject"),"get_scene"))!=activeCutScene(r))throw std::runtime_error("Chapter OS: switch source scene changed");
+        if(authored && bridge.handle!=activeCutScene(r))throw std::runtime_error("Chapter OS: menu selector mismatch");
         if(cutToList && (!map::present(r,mapID,true,false,false)||!chrome::present(r,visit,chrome::Face::Map,false)))throw std::runtime_error("Chapter OS: could not suspend map input");
-        cutTicket=transition::begin(r,r.get<P>(owner,"cutOut"),autoEntry,authored,
+        const bool mediaOnly=authored && p.page->entryTransition.reveal==PMOSEntryRevealNone;
+        cutTicket=transition::begin(r,mediaOnly?nullptr:r.get<P>(owner,"cutOut"),autoEntry,authored,
             ^(transition::Ticket ticket){requestCutTarget(ticket);},
-            ^(transition::Ticket ticket,bool ok){finishRouteCut(ticket,ok);});
+            ^(transition::Ticket ticket,bool ok){finishRouteCut(ticket,ok);},mediaOnly,authored && !mediaOnly);
         if(!cutTicket)throw std::runtime_error("Chapter OS: could not create persistent cut");
-        if(authored){
-            auto ticket=cutTicket;
-            if(p.page->entryTransition.kind==PMOSEntryTransitionTimeline){
-                timelinePreparing=true;
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_SEC),dispatch_get_main_queue(),^{
-                    if(ticket!=cutTicket || !timelinePreparing)return;
-                    timelinePreparing=false;
-                    PMDiagnosticsWrite("Chapter OS: timeline preparation timed out; using native entry");
-                    requestForegroundTarget(ticket);
-                });
-                [PMNativeOSEntryTimeline prepareWithProgram:p completion:^(PMNativeOSEntryTimeline *timeline,NSError *error){
-                    if(ticket!=cutTicket || !timelinePreparing)return;
-                    timelinePreparing=false;
-                    if(!timeline){PMDiagnosticsWrite(error.localizedDescription.UTF8String);requestForegroundTarget(ticket);}
-                    else authoredCut(ticket,p,timeline);
-                }];
-            }else authoredCut(ticket,p,nil);
-        }
+        if(authored && !transition::request(cutTicket))throw std::runtime_error("Chapter OS: held entry request rejected");
     })){
         if(cutTicket)cancelRouteCut();
-        else{if(direction==Mode::listCut){mode=Mode::list;releaseEntryCover(r);}else presentMap(r);}
+        else{if(authored)stopMenuMedia();if(direction==Mode::listCut){mode=Mode::list;releaseEntryCover(r);}else presentMap(r);}
     }
 }
 void beginManualCut(Runtime&r,Mode direction){beginRouteCut(r,direction,false);}

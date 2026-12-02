@@ -105,6 +105,10 @@ inline bool imageBytes(size_t width, size_t height, size_t remaining, size_t &ro
     bytes = row * height;
     return bytes <= remaining;
 }
+inline size_t sequenceFrame(double seconds,double delay,size_t count){
+    if(!count || !(delay>0) || !std::isfinite(seconds) || seconds<=0)return 0;
+    return size_t(std::min(double(count-1),std::floor(seconds/delay)));
+}
 inline bool validNode(const PMOSNode &n, int index, const std::vector<PMOSNode> &nodes, int screen) {
     if (n.parent < -1 || n.parent >= index ||
         (n.parent >= 0 && nodes[n.parent].screen != screen)) return false;
@@ -124,6 +128,7 @@ inline bool validNode(const PMOSNode &n, int index, const std::vector<PMOSNode> 
 #import "PMNativeOSEntryTimeline.h"
 #import "PMNativeOSProgram.h"
 #import <ImageIO/ImageIO.h>
+#include "PMNativeOSFrameSequence.hpp"
 #import <dispatch/dispatch.h>
 
 namespace {
@@ -444,13 +449,67 @@ PMEntryTimelineBitmap *decodeStill(NSString *path, unsigned edge, size_t &remain
 @end
 @implementation PMNativeOSEntryTimeline {
     PMEntryTimelineRootView *_root;
+    UIImageView *_sequenceView;
+    NSArray<UIImage *> *_frames;
+    double _frameDelay;
+    NSUInteger _displayed;
+
 }
 - (instancetype)initWithRoot:(PMEntryTimelineRootView *)root {
     if ((self = [super init])) _root = root;
     return self;
 }
-- (UIView *)view { return _root; }
-- (void)sample:(double)seconds { [_root sample:seconds]; }
+- (instancetype)initWithFrames:(NSArray<UIImage *> *)frames delay:(double)delay {
+    if((self=[super init])) {
+        _frames=[frames copy]; _frameDelay=delay;
+        _sequenceView=[[UIImageView alloc] initWithImage:frames.firstObject];
+        _sequenceView.contentMode=UIViewContentModeScaleAspectFill;
+        _sequenceView.clipsToBounds=YES; _sequenceView.opaque=NO;
+        _sequenceView.userInteractionEnabled=NO; _sequenceView.backgroundColor=UIColor.clearColor;
+        _sequenceView.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    }
+    return self;
+}
+- (UIView *)view { return _sequenceView ?: (UIView *)_root; }
+- (void)sample:(double)seconds {
+    if(!_sequenceView){[_root sample:seconds];return;}
+    if(!std::isfinite(seconds))return;
+    NSUInteger index=pmentrytimeline::sequenceFrame(seconds,_frameDelay,_frames.count);
+    if(index!=_displayed){_sequenceView.image=_frames[index];_displayed=index;}
+}
++ (void)prepareSequence:(NSString *)path duration:(double)duration completion:(PMNativeOSEntryTimelineCompletion)completion {
+    CGFloat edge=std::max(UIScreen.mainScreen.bounds.size.width,UIScreen.mainScreen.bounds.size.height)*UIScreen.mainScreen.scale;
+    dispatch_async(decodeQueue(), ^{ @autoreleasepool {
+        NSError *error=nil; NSObject *seq=PMOSFrameSequenceOpen(path,&error);
+        NSMutableArray<UIImage *> *frames=[NSMutableArray new];double delay=0;
+        if(seq){
+            NSArray<NSString *> *names=PMOSFrameSequenceNames(seq);
+            delay=PMOSFrameSequenceDelay(seq);
+            if(!names.count || std::abs(names.count*delay-duration)>0.51*delay)error=entryError(@"Sequence duration must match the entry timeline");
+            NSMutableDictionary<NSString *,UIImage *> *unique=[NSMutableDictionary new];
+            unsigned pixels=pmentrytimeline::decodeEdge(edge,[NSSet setWithArray:names].count);
+            if(!pixels)error=entryError(@"Too many distinct entry frames");
+            size_t remaining=pmentrytimeline::decodedBudget;
+            for(NSUInteger i=0;!error && i<names.count;++i){ @autoreleasepool {
+                NSString *key=names[i];UIImage *img=unique[key];
+                if(!img){
+                    CGImageRef cg=PMOSFrameSequenceCopyFrame(seq,i,pixels,&error);
+                    if(!cg){if(!error)error=entryError(@"Entry sequence frame unavailable");break;}
+                    size_t bytes=CGImageGetBytesPerRow(cg)*CGImageGetHeight(cg);
+                    if(bytes<=remaining && bytes){remaining-=bytes;img=[UIImage imageWithCGImage:cg];}
+                    CGImageRelease(cg);
+                    if(!img){error=entryError(@"Entry sequence exceeds its decoded memory budget");break;}
+                    unique[key]=img;
+                }
+                [frames addObject:img];
+            }}
+        }
+        dispatch_async(dispatch_get_main_queue(),^{
+            if(error || !frames.count){completion(nil,error ?: entryError(@"Invalid entry sequence"));return;}
+            completion([[self alloc] initWithFrames:frames delay:delay],nil);
+        });
+    }});
+}
 + (void)prepareWithProgram:(PMNativeOSProgram *)program completion:(PMNativeOSEntryTimelineCompletion)completion {
     if (!completion) return;
     // Snapshot immutable program data and screen metrics on main; even failure
@@ -458,6 +517,9 @@ PMEntryTimelineBitmap *decodeStill(NSString *path, unsigned edge, size_t &remain
     dispatch_async(dispatch_get_main_queue(), ^{
         const PMOSPage *page = program.page;
         if (program.transitionError.length) { completion(nil, entryError(program.transitionError)); return; }
+        if(page && page->entryTransition.sequence[0] && program.entrySequencePath){
+            [self prepareSequence:program.entrySequencePath duration:page->entryTransition.duration completion:completion];return;
+        }
         if (!page || page->entryTransition.kind != PMOSEntryTransitionTimeline ||
             page->entryTransition.screen < 0 || page->entryTransition.screen >= page->screens ||
             page->nodes < 1 || page->nodes > PMOSMaxNodes ||

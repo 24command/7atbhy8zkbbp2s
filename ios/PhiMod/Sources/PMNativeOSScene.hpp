@@ -30,6 +30,9 @@ using Returned = void (*)(Runtime&, uint64_t visit, bool atSongSelector);
 bool leaveToSongSelector(Runtime&, Returned = nullptr);
 // Stock C8/C9 Back sets nextScene to ChapterSelector and loads Loading.
 bool leaveToChapter(Runtime&, Returned);
+// Direct, animation-free selector staging for a confirmed authored chapter card.
+bool canStageChapterSelector(Runtime&, Route);
+bool stageChapterSelector(Runtime&, Route);
 bool isSongSelector(Runtime&, int handle);
 
 // PMHookBackend only. Installed after publishing all offline entry gates.

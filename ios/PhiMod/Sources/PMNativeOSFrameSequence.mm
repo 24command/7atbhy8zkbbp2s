@@ -156,6 +156,7 @@ NSObject *PMOSFrameSequenceOpen(NSString *path, NSError **error) {
     sequence->height = [root[@"height"] unsignedIntegerValue]; sequence->fps = fps;
     return sequence;
 }
+NSArray<NSString *> *PMOSFrameSequenceNames(NSObject *sequence) { return ((PMNativeOSFrameSequence *)sequence)->frames; }
 NSUInteger PMOSFrameSequenceCount(NSObject *sequence) { return ((PMNativeOSFrameSequence *)sequence)->frames.count; }
 double PMOSFrameSequenceDelay(NSObject *sequence) { return 1. / ((PMNativeOSFrameSequence *)sequence)->fps; }
 CGImageRef PMOSFrameSequenceCopyFrame(NSObject *object, NSUInteger index, NSUInteger pixels, NSError **error) {

@@ -26,6 +26,7 @@ typedef void (^PMNativeOSClickCompletion)(BOOL success, const PMOSAction *action
 // Resolved video path, otherwise nil. Timeline paths remain in nodes at their
 // original declaration indices; select page->entryTransition.screen.
 @property(nonatomic, readonly, copy, nullable) NSString *transitionPath;
+@property(nonatomic, readonly, copy, nullable) NSString *entrySequencePath;
 // Resource failure is nonfatal: host must use native covered entry, ignoring
 // authored load/timing. The immutable declaration and reserved screen remain
 // intact, so failed transition nodes never become ordinary map content.
