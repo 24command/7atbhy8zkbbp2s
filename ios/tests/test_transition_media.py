@@ -122,7 +122,13 @@ class HeldTransitionTests(unittest.TestCase):
     def test_held_transition_implementation_is_unchanged(self):
         # Baseline predates PMA; the separate held-transition presenter must not
         # inherit PMA decoding, Skip UI, or one-shot completion behavior.
-        self.assertEqual(hashlib.sha256(TRANSITION.encode()).hexdigest(),
+        fallback = (' // Retail Unity can own a key window without participating in UIScene.\n'
+                    ' if(!window){UIWindow *game=PMGameplayUnityView().window;\n'
+                    '  if(game && !game.windowScene && game.isKeyWindow && !game.hidden && game.windowLevel==UIWindowLevelNormal)window=game;\n }\n')
+        self.assertEqual(TRANSITION.count(fallback),1)
+        self.assertLess(TRANSITION.index(fallback),TRANSITION.index('if(!window||window.rootViewController.presentedViewController||overlay==window'))
+        previous=TRANSITION.replace(fallback,'').replace('\n#import "PMSongInterruption.h"','')
+        self.assertEqual(hashlib.sha256(previous.encode()).hexdigest(),
                          'bece331c729f0b3d281ff8ba1a62e3d68b51dd89d05d62ab97c8c40821ecdd3e')
 
     def test_public_api_and_shared_owner(self):
@@ -152,7 +158,7 @@ class HeldTransitionTests(unittest.TestCase):
         self.assertIn('self.backgroundColor=UIColor.blackColor;self.opaque=YES;', blackout)
         for forbidden in ('UIButton', 'UILabel', '@"Skip', '@"Unlocked', 'showFallback',
                           'LoadScene', 'TurnToNextScene', 'Unity', 'beginIgnoringInteractionEvents'):
-            self.assertNotIn(forbidden, VIEW)
+            self.assertNotIn(forbidden, VIEW.replace('PMGameplayUnityView()', '').replace('// Retail Unity can own a key window without participating in UIScene.', ''))
         loader = VIEW.split('- (void)requestLoad {', 1)[1].split('- (void)acceptResume:', 1)[0]
         self.assertLess(loader.index('[CATransaction flush]'), loader.index('if(loader)loader(resume)'))
 

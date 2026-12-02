@@ -282,6 +282,7 @@ struct Timeline {
 };
 } // namespace PMHeldTransition
 // END PM_HELD_TRANSITION_CORE
+#import "PMSongInterruption.h"
 
 @interface PMTransitionMediaView : UIView <PMMediaPresentation> {
  PMHeldTransition::Timeline _timeline;
@@ -543,6 +544,10 @@ BOOL PMPresentTransitionMedia(NSString *path,UIView *overlay,double duration,dou
  for(UIScene *scene in UIApplication.sharedApplication.connectedScenes)
   if(scene.activationState==UISceneActivationStateForegroundActive&&[scene isKindOfClass:UIWindowScene.class])
    for(UIWindow *candidate in ((UIWindowScene*)scene).windows)if(candidate.isKeyWindow)window=candidate;
+ // Retail Unity can own a key window without participating in UIScene.
+ if(!window){UIWindow *game=PMGameplayUnityView().window;
+  if(game && !game.windowScene && game.isKeyWindow && !game.hidden && game.windowLevel==UIWindowLevelNormal)window=game;
+ }
  if(!window||window.rootViewController.presentedViewController||overlay==window||
     (overlay&&[window isDescendantOfView:overlay]))return NO;
  PMTransitionMediaView *view=[[PMTransitionMediaView alloc]initWithFrame:window.bounds path:path overlay:overlay
