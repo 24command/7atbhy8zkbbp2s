@@ -61,6 +61,7 @@ struct Runtime {
 template<class F>bool checked(F fn){try{fn();return true;}catch(const std::exception&){return false;}}
 void require(bool yes,const char* message){if(!yes)throw std::runtime_error(message);}
 void destroy(Runtime&r,P p){if(r.living.erase(p)){++destroyed;events.push_back("destroy");}}
+void flag(Runtime&r,P p,const char*name,bool value){assert(r.alive(p)&&!strcmp(name,"SetActive")&&value);events.push_back("reveal-donor");}
 bool request(Ticket);
 bool ready(Ticket,bool=false);
 bool reveal(Ticket,bool=true);
@@ -168,6 +169,13 @@ void loadFailureAndReentry(){
     assert(request(old->id));assert(live==next && dones==2);
     onLoad={};cancel(next->id);
 }
+void authoredOverlay(){
+ auto c=start(true,true);c->mediaOnly=true;runtime.living.erase(c->visual);c->visual=nullptr;
+ assert(request(c->id));step(c,.1,3);assert(active() && !dones);
+ assert(ready(c->id,true));assert(reveal(c->id,false) && !active() && lastOK);
+ auto d=start(true,true);d->revealOnly=true;assert(request(d->id));assert(ready(d->id,true));
+ assert(reveal(d->id,true));assert(events.back()=="reveal-donor");step(d,1,4);assert(!active() && lastOK);
+}
 void deferredNativeReveal(){
     auto c=start(true);assert(request(c->id));
     assert(ready(c->id,true) && c->gate.phase==Phase::Ready);
@@ -218,6 +226,7 @@ int main(int argc,char**argv){
     else if(name=="reentry")cancellationReentry();
     else if(name=="load-failure")loadFailureAndReentry();
     else if(name=="render-barrier")coveredFrameBarrier();
+    else if(name=="overlay")authoredOverlay();
     else if(name=="deferred")deferredNativeReveal();
     else if(name=="suspension")suspensionPhases();
     else return 2;
@@ -253,6 +262,9 @@ class PersistentTransitionBehavior(unittest.TestCase):
 
     def test_load_failure_and_callback_cancellation_reentry(self):
         run_cpp(self, self.executable, 'load-failure')
+
+    def test_authored_overlay_and_opt_in_donor(self):
+        run_cpp(self,self.executable,'overlay')
 
     def test_native_ready_can_hold_for_legacy_story_before_reveal(self):
         run_cpp(self, self.executable, 'deferred')

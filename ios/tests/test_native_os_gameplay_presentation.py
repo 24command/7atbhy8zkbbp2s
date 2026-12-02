@@ -49,7 +49,7 @@ class GameplayContracts(unittest.TestCase):
         self.assertIn('plans.count?[plans copy]:nil',R)
         self.assertIn('pmcontent::setGameplayPresentations(p.bySong)',O)
         self.assertGreaterEqual(O.count('pmcontent::setGameplayPresentations(nil)'),2)
-        self.assertIn('else {setGameplayPresentations(nil);pmnativecoordinator::abortSelectorEntry(r);}',C)
+        self.assertIn('else {pmnativecoordinator::ordinaryChapter(key);setGameplayPresentations(nil);pmnativecoordinator::abortSelectorEntry(r);}',C)
         self.assertNotIn('setGameplayPresentations',O[O.index('void detach('):O.index('namespace {',O.index('void detach('))])
     def test_unicode_and_original_algorithm_reuse(self):
         for s in ['rangeOfComposedCharacterSequenceAtIndex','originalCharacters','originalInterval','originalSourceLength','PMOSMojibake(value,pmnativedetail::presentation::originalByteCounts[0])','steady_clock::now()']:
