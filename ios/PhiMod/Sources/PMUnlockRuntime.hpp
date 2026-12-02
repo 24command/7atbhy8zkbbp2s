@@ -21,5 +21,5 @@ bool selectorButtonBlocked(pmbridge::Runtime&,void*button);
 void tick(pmbridge::Runtime&,void* selector);
 void resultStarted(pmbridge::Runtime&,void* owner);
 bool beforeResultContinue(pmbridge::Runtime&,void* button);
-void clear(pmbridge::Runtime&);
+void clear(pmbridge::Runtime&,bool selectorTeardown=false);
 }

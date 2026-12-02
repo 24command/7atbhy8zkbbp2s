@@ -19,10 +19,10 @@ public:
     void chapter(std::string_view key) {
         if (chapter_ != key) {
             chapter_ = key;
-            face_ = !key.empty() && reentryChapter_ == key ? reentryFace_ : Face::Default;
+            face_ = Face::Default;
             previewReturn_ = false;
         }
-        reentryChapter_.clear(); reentryFace_ = Face::Default;
+        if (key != reentryChapter_) { reentryChapter_.clear(); reentryFace_ = Face::Default; }
     }
     void presentedOS(std::string_view key) {
         if (key.empty()) return;
@@ -36,10 +36,12 @@ public:
     void expectPreviewReturn(std::string_view key) { if(!key.empty()){chapter(key);previewReturn_=true;} }
     bool expectsPreviewReturn(std::string_view key) const { return previewReturn_ && chapter_==key; }
     void previewReturnShown(std::string_view key) { if(chapter_==key)previewReturn_=false; }
-    bool wantsOS(std::string_view key, bool listFirst, bool switchHidden, bool checkpoint) const {
+    bool showing(std::string_view key,Face face) const { return !key.empty() && chapter_==key && face_==face; }
+    bool wantsOS(std::string_view key, bool listFirst, bool switchHidden, bool checkpoint, Face preference=Face::Default) const {
         // Routed checkpoints intentionally outrank face memory, as does OS-only UI.
         if (switchHidden || checkpoint) return true;
         if (chapter_ == key && face_ != Face::Default) return face_ == Face::OS;
+        if (!key.empty() && preference != Face::Default) return preference == Face::OS;
         if (!key.empty() && reentryChapter_ == key && reentryFace_ != Face::Default)
             return reentryFace_ == Face::OS; // Preflight may query before ready() claims it.
         return !listFirst;

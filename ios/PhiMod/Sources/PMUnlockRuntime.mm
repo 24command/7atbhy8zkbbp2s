@@ -626,5 +626,7 @@ void tick(Runtime&r,void*selector){
  if(now-lastScan<1)return;lastScan=now;enqueueReveals(r);
 }
 
-void clear(Runtime&r){++listLockEpoch;++listLockSceneEpoch;if(resultResume){void(^done)(BOOL)=resultResume;resultResume=nil;done(NO);}if(resultOwner){r.gchandle_free(resultOwner);resultOwner=0;}clearAggregate(r);resetLockUI(r);menuActive=false;[menuTimer invalidate];menuTimer=nil;PMCancelUnlockMedia();restoreMediaAudio();menuActive=false;[pending removeAllObjects];lastScan=0;(void)r;}
+void clear(Runtime&r,bool selectorTeardown){++listLockEpoch;++listLockSceneEpoch;if(resultResume){void(^done)(BOOL)=resultResume;resultResume=nil;done(NO);}if(resultOwner){r.gchandle_free(resultOwner);resultOwner=0;}clearAggregate(r);resetLockUI(r);menuActive=false;[menuTimer invalidate];menuTimer=nil;
+ if(selectorTeardown)PMCancelSelectorUnlockMedia();else PMCancelUnlockMedia();
+ restoreMediaAudio();menuActive=false;[pending removeAllObjects];lastScan=0;(void)r;}
 }

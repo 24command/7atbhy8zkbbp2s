@@ -9,6 +9,8 @@ BOOL PMUnlockFrameSequenceMetadata(NSString *path, double *seconds);
 // Called immediately after accepting an MP4 or PMA presentation on the main thread.
 void PMConfigureUnlockTimeline(UIView *overlay, double duration, void (^sample)(double));
 void PMCancelUnlockMedia(void);
+// A disappearing selector owns its unlock UI, not the transition spanning its unload.
+void PMCancelSelectorUnlockMedia(void);
 BOOL PMUnlockMediaBusy(void);
 
 // Transient, input-blocking overlay in the existing window; never changes scenes.

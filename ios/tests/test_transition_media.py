@@ -56,6 +56,8 @@ class HeldTransitionTests(unittest.TestCase):
             self.assertEqual(legacy.count(old), 1, 'missing/ambiguous PMA integration: ' + old)
             legacy = legacy.replace(old, new, 1)
 
+        # This separate teardown API leaves the legacy all-owner cancel unchanged.
+        replace_once('void PMCancelSelectorUnlockMedia(void){\n if([activeMedia isKindOfClass:PMUnlockMediaView.class])[activeMedia finish:NO];\n}\n', '')
         # Project the explicit default (skippable=True) onto the same legacy
         # baseline. Match every policy guard exactly; do not bless a new hash.
         for current, default in (

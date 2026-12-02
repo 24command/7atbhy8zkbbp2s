@@ -166,6 +166,9 @@ void PMConfigureUnlockTimeline(UIView *overlay,double duration,void (^sample)(do
  view.sample=sample;sample(0);
 }
 void PMCancelUnlockMedia(void){[activeMedia finish:NO];}
+void PMCancelSelectorUnlockMedia(void){
+ if([activeMedia isKindOfClass:PMUnlockMediaView.class])[activeMedia finish:NO];
+}
 BOOL PMPresentUnlockMedia(NSString*path,NSString*cover,NSString*title,void(^completion)(BOOL)){
  return PMPresentUnlockMediaWithPolicy(path,cover,title,NO,YES,completion);
 }

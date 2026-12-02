@@ -205,6 +205,8 @@ template<class F>bool cutChecked(F f){try{f();return true;}catch(...){return fal
         # for the portable fake runtime, whose chapter keys are interned pointers.
         callbacks = '\n'.join(definition(COORD, signature) for signature in (
             'bool wantsOSHome(', 'void selectorPreloaded(', 'void selectorLoaded(', 'void ready('))
+        # Foundation persistence runs separately in PMChapterFacePreferenceTest (fresh processes).
+        callbacks = callbacks.replace('pmchapterface::read(NSUserDefaults.standardUserDefaults,key)', 'pmnativeosnavigation::Face::Default')
         callbacks = callbacks.replace('NSString *reason=err.localizedDescription ?: @"章节脚本加载失败";',
             'const char *reason=err ? err->localizedDescription.UTF8String : "load failed";')
         callbacks = callbacks.replace('PMOSShowLoadError([reason stringByAppendingString:@"\\n修正文件后可点击 OS 按钮重新加载。"]);',

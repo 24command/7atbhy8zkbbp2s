@@ -1,10 +1,14 @@
 // Only a real retail chapter play button may authorize replacing its stock listener.
 // One menu, one outstanding tap, one expected Single-scene itinerary (main queue).
+enum class TapPhase { Idle, Loading, Media, Dispatching, Leaving };
 struct ChapterMenu {
     Runtime *runtime=nullptr;
     uint32_t owner=0;
     int handle=0;
-    P pending=nullptr;
+    uint32_t buttonRoot=0;
+    NSString *key=nil;
+    void (^stock)(void)=nil;
+    TapPhase phase=TapPhase::Idle;
     uint64_t serial=0;
 } menu;
 enum class MenuHop { None, Loading, Selector, Arrived };
@@ -20,9 +24,19 @@ static bool stockScene(Runtime &r,int handle,int index,NSString *path){
     return handle && r.unbox<int>(r.stat(s,"GetBuildIndexInternal",{"System.Int32"},{&handle}))==index &&
            [r.string(r.stat(s,"GetPathInternal",{"System.Int32"},{&handle})) isEqual:path];
 }
+static void menuTrace(uint64_t serial,NSString *key,const char *event){
+    PMDiagnosticsWrite([NSString stringWithFormat:@"Chapter Play #%llu %@: %s",(unsigned long long)serial,key,event].UTF8String);
+}
+static void clearMenuTap(){
+    ++menu.serial;menu.stock=nil;menu.key=nil;menu.phase=TapPhase::Idle;
+    if(menu.buttonRoot)menu.runtime->gchandle_free(menu.buttonRoot);
+    menu.buttonRoot=0;
+}
 static void closeMenu(Runtime &r){
+    if(menu.stock && menu.phase!=TapPhase::Dispatching)menuTrace(menu.serial,menu.key,"pending tap expired: menu closed");
+    clearMenuTap();
     if(menu.owner)r.gchandle_free(menu.owner);
-    auto serial=menu.serial+1;menu={};menu.serial=serial;
+    auto serial=menu.serial;menu={};menu.serial=serial;
 }
 static void bindMenu(Runtime &r,P owner){
     closeMenu(r);trip={};
@@ -41,10 +55,11 @@ static NSString *menuKey(Runtime &r,P button,bool ownMedia=false){
     if(!r.alive(card)||r.get<P>(card,"play")!=button||!r.alive(button)||
        !r.unbox<bool>(r.call(button,"IsActive"))||!r.unbox<bool>(r.call(button,"IsInteractable")))return nil;
     NSString *key=r.string(r.get<P>(card,"chapterCode"));
-    return [key hasPrefix:@"pm_"] && [PMContentStore.shared hasChapterScript:key]?key:nil;
+    // Script/revision are preflight conditions, not stock listener identity.
+    return [key hasPrefix:@"pm_"]?key:nil;
 }
 static bool hasAuthoredCut(PMNativeOSProgram *p){
-    return p && p.page->entryTransition.declared && !p.transitionError &&
+    return p && p.page && p.page->entryTransition.declared && !p.transitionError &&
            (p.page->entryTransition.kind==PMOSEntryTransitionTimeline || p.page->entryTransition.kind==PMOSEntryTransitionVideo);
 }
 // Reproduce ONLY the verified pm_* branch of 4.0.4 LoadSongSelector. Its
@@ -74,12 +89,12 @@ static bool stageFromMenu(Runtime &r,NSString *key,PMNativeOSProgram *plan){
 }
 // Keep the ChapterSelector itself on screen until the authored hold marker.
 // No sampling/clone of the stock prefab takes place on this itinerary.
-static void watchMenuStaging(uint64_t id,NSInteger foregroundTicks){
+static void watchMenuStaging(uint64_t id,uint64_t serial,NSString *key,NSInteger foregroundTicks){
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,250*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
         if(id!=menuMediaID || cutTicket)return;
         NSInteger left=foregroundTicks-(UIApplication.sharedApplication.applicationState==UIApplicationStateActive);
-        if(left>0){watchMenuStaging(id,left);return;}
-        trip={};stopMenuMedia();PMDiagnosticsWrite("Chapter OS: held selector preparation timed out");
+        if(left>0){watchMenuStaging(id,serial,key,left);return;}
+        trip={};stopMenuMedia();menuTrace(serial,key,"submitted selector did not become ready in time; stock not replayed");
     });
 }
 static void menuForeground(uint64_t id,void (^work)(void)){
@@ -87,90 +102,161 @@ static void menuForeground(uint64_t id,void (^work)(void)){
     if(UIApplication.sharedApplication.applicationState==UIApplicationStateActive){work();return;}
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{menuForeground(id,work);});
 }
-static void startMenuMedia(Runtime *rt,P button,NSString *key,PMNativeOSProgram *p,NSUInteger rev,void (^stock)(void)){
-    const auto id=++menuMediaID;const auto source=menu.handle;
-    menuMediaPlan=p;menu.pending=button;
-    auto valid=^bool(bool owned){return id==menuMediaID && menu.handle==source && menu.pending==button &&
+// Pin the callback's managed receiver until it returns. No pooled event or
+// borrowed C++ reference is needed by a delayed callback; serial owns the tap.
+static P tapButton(uint64_t serial){
+    return serial==menu.serial && menu.buttonRoot?menu.runtime->gchandle_get_target(menu.buttonRoot):nullptr;
+}
+static void replayMenuStock(uint64_t serial,PMNativeOSProgram *plan,NSUInteger revision){
+    P button=tapButton(serial);
+    if(!button || !menu.stock)return;
+    Runtime &r=*menu.runtime;
+    bool current=false;
+    cutChecked([&]{current=[menuKey(r,button) isEqual:menu.key];});
+    if(!current){menuTrace(serial,menu.key,"stock skipped: original card no longer actionable");clearMenuTap();return;} // Dead, switched, leaving or blocked: never replay on a replacement.
+    void (^invoke)(void)=menu.stock;menu.stock=nil;menu.phase=TapPhase::Dispatching;
+    if(revision!=PMContentStore.shared.revision)plan=nil;
+    trip={MenuHop::Loading,plan,revision,false,0};
+    menuTrace(serial,menu.key,"dispatching original button listener");
+    cutChecked([&]{invoke();}); // Even a throwing listener may already have run; do not retry it.
+    if(menu.serial!=serial)return; // Listener can synchronously replace the menu.
+    bool leaving=false;
+    cutChecked([&]{P owner=r.gchandle_get_target(menu.owner);leaving=r.alive(owner)&&r.get<bool>(owner,"leave");});
+    if(leaving){menu.phase=TapPhase::Leaving;return;}
+    trip={};clearMenuTap(); // A listener that declined the action must not disable future taps.
+}
+static void startMenuMedia(Runtime *rt,uint64_t serial,NSString *key,PMNativeOSProgram *p,NSUInteger rev){
+    const auto id=++menuMediaID;
+    menuMediaPlan=p;menu.phase=TapPhase::Media;
+    auto valid=^bool(bool owned){P button=tapButton(serial);return id==menuMediaID && button &&
         rev==PMContentStore.shared.revision && [menuKey(*rt,button,owned) isEqual:key] && wantsOSHome(p,key);};
-    auto fallback=^{
+    auto fallback=^(const char *reason){
         if(id!=menuMediaID)return;
-        bool current=false;cutChecked([&]{current=menu.handle==source && rev==PMContentStore.shared.revision &&
-            [menuKey(*rt,button,authoredPlaying) isEqual:key];});
-        menu.pending=nullptr;stopMenuMedia();
-        if(current){trip={MenuHop::Loading,p,rev,false,0};stock();}
+        menuTrace(serial,key,reason);
+        if(serial==menu.serial)trip={}; // A rejected stage cannot donate provenance to a later Single.
+        stopMenuMedia(); // Invalidate media callbacks before considering stock dispatch.
+        replayMenuStock(serial,p,rev);
     };
     auto present=^(PMNativeOSEntryTimeline *timeline){menuForeground(id,^{
-        if(!cutChecked([&]{
-            if(!valid(false)){fallback();return;}
+        // Build all escaping ObjC blocks in a block/value context, not inside
+        // a stack-bound [&] C++ closure passed to cutChecked.
+        auto show=^{
+            if(!valid(false)){fallback("media preflight expired before presentation");return;}
             const auto &cfg=p.page->entryTransition;
             const double marker=cfg.load==PMOSEntryLoadEnd?-1:cfg.at;
             void (^sample)(double)=nil;if(timeline)sample=^(double t){[timeline sample:t];};
             // For an alpha PMA only the timeline UIView is installed. A video
             // path instead asks the presenter for an opaque AVPlayer backdrop.
             NSString *video=p.entrySequencePath ? nil : p.transitionPath;
-            __block bool submitted=false;authoredPlaying=true;
+            __block bool loadClaimed=false,staging=false,submitted=false;
+            auto ended=^{
+                if(id!=menuMediaID)return;
+                authoredPlaying=false;
+                if(!submitted){fallback("presentation ended before selector submission");return;}
+                if(!cutTicket){stopMenuMedia();return;}
+                if(targetPrepared && mapUnderMedia)continueEntrance(*rt,p.page->entryTransition.reveal!=PMOSEntryRevealNone);
+                else cancelRouteCut();
+            };
+            authoredPlaying=true;
             BOOL shown=PMPresentTransitionMedia(video,timeline.view,cfg.duration,marker,sample,
                 ^(void (^resume)(BOOL)){
                     if(id!=menuMediaID){resume(NO);return;}
-                    resumeAuthoredLoad=[resume copy];
-                    bool loaded=false;
+                    if(loadClaimed)return;
+                    loadClaimed=true;resumeAuthoredLoad=[resume copy];
+                    staging=true;bool loaded=false,eligible=false;
                     cutChecked([&]{
                         if(!valid(true))return;
+                        eligible=true;
+                        menu.phase=TapPhase::Dispatching; // Claim before invoking Unity.
                         trip={MenuHop::Selector,p,rev,true,0};
                         loaded=stageFromMenu(*rt,key,p);
                     });
-                    submitted=loaded;if(!submitted){fallback();return;}
+                    staging=false;submitted=loaded;if(!submitted){
+                        fallback(eligible?"hold reached: selector NOT submitted (stage rejected or threw)":
+                                          "hold reached: selector NOT submitted (source, revision or page no longer valid)");return;
+                    }
+                    menuTrace(serial,key,"hold reached: selector Single submitted");
+                    if(serial==menu.serial){menu.stock=nil;menu.phase=TapPhase::Leaving;}
                     // If the requested Single never produces a usable selector,
                     // release just this media session, not a later menu visit.
-                    watchMenuStaging(id,48);
-                },^(BOOL completed){
-                    if(id!=menuMediaID)return;
-                    authoredPlaying=false;
-                    if(!submitted){fallback();return;}
-                    if(!cutTicket){stopMenuMedia();return;}
-                    if(targetPrepared && mapUnderMedia)continueEntrance(*rt,p.page->entryTransition.reveal!=PMOSEntryRevealNone);
-                    else cancelRouteCut();
+                    watchMenuStaging(id,serial,key,48);
+                },^(BOOL){
+                    // Unity listeners can reenter during staging. Do not choose
+                    // a fallback until the attempted submission has returned.
+                    if(staging)dispatch_async(dispatch_get_main_queue(),ended);else ended();
                 });
-            if(!shown){authoredPlaying=false;fallback();}
-        }))fallback();
+            if(!shown){authoredPlaying=false;fallback("media presenter declined");}
+        };
+        if(!cutChecked([&]{show();}))fallback("media presentation threw");
     });};
     if(p.page->entryTransition.kind==PMOSEntryTransitionTimeline){
         __block bool waiting=true;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_SEC),dispatch_get_main_queue(),^{
-            if(id==menuMediaID && waiting){waiting=false;fallback();}
+            if(id==menuMediaID && waiting){waiting=false;fallback("timeline preparation timed out");}
         });
         [PMNativeOSEntryTimeline prepareWithProgram:p completion:^(PMNativeOSEntryTimeline *timeline,NSError *error){
             if(id!=menuMediaID || !waiting)return;waiting=false;
-            if(!timeline){PMDiagnosticsWrite(error.localizedDescription.UTF8String);fallback();}else present(timeline);
+            if(!timeline){fallback(error.localizedDescription.UTF8String?:"timeline preparation failed");}else present(timeline);
         }];
     }else present(nil);
 }
 static bool prepareMenuPress(Runtime &r,P button,void (^stock)(void)){
-    if(!menu.owner || !stock)return false;
-    if(menu.pending==button || (trip.authored && resumeAuthoredLoad))return true;
+    if(!button || !menu.owner || !stock)return false;
+    bool same=button==tapButton(menu.serial);
+    if(same && menu.phase==TapPhase::Dispatching)return true;
+    if(menu.phase==TapPhase::Leaving){
+        P owner=r.gchandle_get_target(menu.owner);
+        if(menu.handle==activeCutScene(r) && r.alive(owner) && r.get<bool>(owner,"leave"))return same;
+    }
+    // Only the matching live card coalesces. Unrelated buttons keep their own
+    // original dispatch, and cannot cancel a Single which was already accepted.
+    NSString *key=menuKey(r,button,menu.phase==TapPhase::Media && authoredPlaying);
+    if(same && [key isEqual:menu.key] && (menu.phase==TapPhase::Loading ||
+       (menu.phase==TapPhase::Media && menuMediaPlan)))return true;
+    if(menu.phase==TapPhase::Dispatching)return false;
+    if(menu.stock)menuTrace(menu.serial,menu.key,"pending tap superseded by new input");
+    clearMenuTap();
     if(menuMediaPlan)stopMenuMedia();
-    // A different button supersedes an asynchronous tap even if it is not a chapter.
-    menu.pending=nullptr;const auto serial=++menu.serial;
-    NSString *key=menuKey(r,button);if(!key)return false;
-    const auto tapRevision=PMContentStore.shared.revision;
+    if(!key)return false;
+    if(PMUnlockMediaBusy() || ![PMContentStore.shared hasChapterScript:key]){
+        menuTrace(menu.serial,key,"passing original event: media busy or no chapter script");return false;
+    }
+    const auto tapRevision=PMContentStore.shared.revision;const auto serial=menu.serial;
     Runtime *rt=&r;
-    auto finish=^(PMNativeOSProgram *p,NSError *){
-        if(serial!=menu.serial || menu.pending!=button)return;
-        menu.pending=nullptr;++menu.serial;
-        cutChecked([&]{
-            if(tapRevision!=PMContentStore.shared.revision || ![menuKey(*rt,button) isEqual:key])return;
-            bool direct=[p.chapter isEqual:key] && hasAuthoredCut(p) && wantsOSHome(p,key);
-            bool packaged=false;
-            if(direct)cutChecked([&]{packaged=scene::canStageChapterSelector(*rt,menuDestination(p));});
-            if(packaged){startMenuMedia(rt,button,key,p,tapRevision,stock);return;}
-            // Preserve the actual Button.Press, including all listeners, for an
-            // ordinary list, old script, failed preflight or missing donor scene.
-            trip={MenuHop::Loading,p,tapRevision,false,0};stock();
-        });
+    menu.buttonRoot=r.gchandle_new(button,true); // The stock trampoline captured this address.
+    if(!menu.buttonRoot){menuTrace(serial,key,"passing original event: cannot pin button");return false;}
+    menu.key=key;menu.stock=[stock copy];menu.phase=TapPhase::Loading;
+    menuTrace(serial,key,"accepted: checking chapter program");
+    auto finish=^(PMNativeOSProgram *p,NSError *error){
+        if(serial!=menu.serial || menu.phase!=TapPhase::Loading)return;
+        const char *reason="";bool packaged=false;
+        if(!cutChecked([&]{
+            if(tapRevision!=PMContentStore.shared.revision){reason="preflight: content revision changed";return;}
+            if(!p){reason=error.localizedDescription.UTF8String?:"preflight: no program";return;}
+            if(![p.chapter isEqual:key]){reason="preflight: program chapter changed";return;}
+            if(![menuKey(*rt,tapButton(serial)) isEqual:key]){reason="preflight: card no longer actionable";return;}
+            if(!hasAuthoredCut(p)){reason=p.transitionError.UTF8String?:"stock selected: no authored entry";return;}
+            if(!wantsOSHome(p,key)){reason="stock selected: list requested";return;}
+            packaged=scene::canStageChapterSelector(*rt,menuDestination(p));
+            if(!packaged)reason="preflight: selector staging unavailable";
+        }))reason="preflight: bridge exception";
+        if(packaged){
+            menuTrace(serial,key,"authored entry selected: preparing presentation");
+            if(cutChecked([&]{startMenuMedia(rt,serial,key,p,tapRevision);}))return;
+            if(serial!=menu.serial)return;
+            stopMenuMedia();reason="authored media preparation threw";
+        }
+        menuTrace(serial,key,reason);
+        replayMenuStock(serial,p,tapRevision);
     };
-    menu.pending=button;
-    [PMNativeOSProgram loadChapter:key completion:finish];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{finish(nil,nil);});
+    // Arm first so a synchronous loader exception cannot orphan this tap.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        if(serial!=menu.serial || menu.phase!=TapPhase::Loading)return;
+        menuTrace(serial,key,"preflight: chapter program timed out");replayMenuStock(serial,nil,tapRevision);
+    });
+    if(!cutChecked([&]{[PMNativeOSProgram loadChapter:key completion:finish];}) && serial==menu.serial && menu.phase==TapPhase::Loading){
+        menuTrace(serial,key,"preflight: loader threw");replayMenuStock(serial,nil,tapRevision);
+    }
     return true;
 }
 static PMNativeOSProgram *takeMenuPlan(Runtime &r,int handle,NSString *key,bool &authored){

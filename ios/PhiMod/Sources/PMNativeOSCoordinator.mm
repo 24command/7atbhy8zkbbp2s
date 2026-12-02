@@ -8,6 +8,7 @@
 #include "PMNativeOSStartSound.hpp"
 #include "PMNativeOSBlackPlay.hpp"
 #include "PMNativeOSNavigation.hpp"
+#import "PMChapterFacePreference.h"
 #include "PMNativeOSEnterScene.hpp"
 #include "PMNativeOSTransition.hpp"
 #import "PMNativeOSEntryTimeline.h"
@@ -559,7 +560,8 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
  return started;
 }
 bool wantsOSHome(PMNativeOSProgram *p,NSString *key){
- return navigation.wantsOS(key.UTF8String?:"",p.listFirst,p.listSwitchHidden,PMChapterOSHasRoutedCheckpoint(key));
+ return navigation.wantsOS(key.UTF8String?:"",p.listFirst,p.listSwitchHidden,PMChapterOSHasRoutedCheckpoint(key),
+     pmchapterface::read(NSUserDefaults.standardUserDefaults,key));
 }
 #include "PMNativeOSChapterEntry.inc"
 void selectorPreloaded(uint64_t ticket,PMNativeOSProgram *p,NSError *err){
@@ -690,6 +692,7 @@ void ready(Runtime &r,P owner,NSString *key){
   pmcontent::setGameplayPresentations(p.bySong);
   program=p;revision=libraryRevision;lifeTier=p.selectedLifeTier;gated=p.listSwitchHidden;mode=Mode::list;
   if(toggle::bind(*game,owner,key.UTF8String))toggle::show(*game,gated?toggle::Face::Hidden:toggle::Face::List,!gated);
+  if(retryOS)mode=Mode::listPending; // Explicit retry of the OS switch, not an automatic chapter entrance.
   if(retryOS || (!returning && wantsOSHome(p,key)))requestedEntry=epoch;
  };
  // Join the preflight if it is still running. A missing result gets one

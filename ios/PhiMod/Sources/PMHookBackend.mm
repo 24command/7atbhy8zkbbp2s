@@ -1019,7 +1019,7 @@ void onSelector(P self,P mi){
  contentBoundary("Selector loading",[&]{pmcontent::selectorLoadingFrame(R(),self);});
  contentBoundary("Chapter OS entry",[&]{pmnativecoordinator::selectorFrame(R(),self);});
 }
-void onSelectorOff(P self,P mi){pmnativecoordinator::abortSelectorEntry(R());if(cancelIdleDoorLaunch(self,true))pmstory::cancelLaunch();try{pmcontent::difficultySelectorOff(R());pmcontent::selectorLoadingEnd(R(),false);pmscene::selectorOff(R());pmunlock::clear(R());}catch(const std::exception&e){lastError=e.what();}orig<VoidFn>(h::selectorOff)(self,mi);}
+void onSelectorOff(P self,P mi){pmnativecoordinator::abortSelectorEntry(R());if(cancelIdleDoorLaunch(self,true))pmstory::cancelLaunch();try{pmcontent::difficultySelectorOff(R());pmcontent::selectorLoadingEnd(R(),false);pmscene::selectorOff(R());pmunlock::clear(R(),true);}catch(const std::exception&e){lastError=e.what();}orig<VoidFn>(h::selectorOff)(self,mi);}
 void onSetting(P self,P mi){if(!pmscene::settingsPreviewSuspended(R(),self))orig<VoidFn>(h::setting)(self,mi);static std::string previous;try{pmunlock::clear(R());pmscene::settingsFrame(R(),self);previous.clear();}catch(const std::exception&e){lastError=e.what();if(previous!=lastError){previous=lastError;diagf("MOD settings update failed: %s",e.what());}}}
 void onSettingTab(P self,int index,P mi){try{if(pmscene::settingsTabRequest(R(),self,index))return;}catch(const std::exception&e){lastError=e.what();diagf("MOD tab routing failed target=%d: %s",index,e.what());return;}orig<void(*)(P,int,P)>(h::settingTab)(self,index,mi);}
 void onSettingBack(P self,P mi){try{pmscene::settingsLeave(R(),"back-button");}catch(const std::exception&e){lastError=e.what();}orig<VoidFn>(h::settingBack)(self,mi);}
@@ -1074,9 +1074,11 @@ void onPointerClick(P self,P event,P mi){
  // 4.0.4 inlines Press inside both outer handlers (direct UnityEvent.Invoke).
  // Never retain pooled pointer data across Lua/texture preparation. After a
  // checked left click the stock Press trampoline performs the same dispatch.
- if(pmnativecoordinator::chapterPointer(R(),self,event,^{
-     orig<VoidFn>(h::button)(self,R().resolve(R().type("UnityEngine.UI","Button"),"Press"));
- }))return;
+ // Resolve metadata before consuming the event. If unavailable, the original
+ // outer handler below still has its live PointerEventData on this stack.
+ static P pressMethod=nullptr;
+ if(!pressMethod)contentBoundary("Chapter Play trampoline",[&]{pressMethod=R().resolve(R().type("UnityEngine.UI","Button"),"Press");});
+ if(pressMethod && pmnativecoordinator::chapterPointer(R(),self,event,^{orig<VoidFn>(h::button)(self,pressMethod);}))return;
  orig<void(*)(P,P,P)>(h::buttonClick)(self,event,mi);
 }
 void onSubmit(P self,P event,P mi){

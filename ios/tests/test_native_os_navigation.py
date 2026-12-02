@@ -305,6 +305,17 @@ int main(){
 """
         self.check_cpp(code)
 
+    def test_preference_is_committed_by_the_completed_manual_ticket_only(self):
+        cut=(SRC/'PMNativeOSManualTransition.inc').read_text('utf8')
+        self.assertIn('preferenceTicket=cutTicket',definition(cut,'void beginManualCut('))
+        self.assertNotIn('preferenceTicket=',definition(cut,'void beginChapterCut('))
+        commit=definition(cut,'void finishPreference(')
+        for fence in ('ticket!=preferenceTicket','ok && [key isEqual:chapter]','navigation.showing('):self.assertIn(fence,commit)
+        route=definition(cut,'void finishRouteCut(')
+        self.assertLess(route.index('if(revealed)revealed()'),route.index('finishPreference(ticket,cutToList'))
+        self.assertIn('finishPreference(ticket,false,false)',route)
+        self.assertIn('pmchapterface::read(NSUserDefaults.standardUserDefaults,key)',definition(COORD,'bool wantsOSHome('))
+
     def test_wiring_keeps_hidden_launches_and_transient_scenes_out(self):
         frame = definition(COORD, 'void selectorFrame(')
         self.assertIn('normalStart(r,owner)', frame)

@@ -57,14 +57,25 @@ int main(){NSString key=1,wrong=2;PMNativeOSProgram p{&key};bool auth=false;
             self.assertIn(identity,key)
         body=definition(MENU,'static bool prepareMenuPress(')
         self.assertIn('tapRevision=PMContentStore.shared.revision',body)
-        self.assertIn('hasAuthoredCut(p) && wantsOSHome(p,key)',body)
+        self.assertLess(body.index('!hasAuthoredCut(p)'),body.index('!wantsOSHome(p,key)'))
         self.assertNotIn('stageFromMenu(',body)
-        self.assertIn('MenuHop::Loading,p,tapRevision,false,0};stock()',body)
+        self.assertIn('replayMenuStock(serial,p,tapRevision)',body)
+        self.assertIn('menu.stock=[stock copy]',body)
+        self.assertIn('gchandle_new(button,true)',body)
+        self.assertNotIn('hasChapterScript',key)
+        self.assertIn('if(loadClaimed)return;',MENU)
+        self.assertNotIn('event',definition(hook,'void onPointerClick(').split('chapterPointer(R(),self,event,^{',1)[1].split('}',1)[0])
         start=definition(MENU,'static void startMenuMedia(')
         self.assertLess(start.index('PMPresentTransitionMedia('),start.index('loaded=stageFromMenu('))
         self.assertIn('video=p.entrySequencePath ? nil : p.transitionPath',start)
         self.assertLess(start.index('if(!valid(true))return;'),start.index('loaded=stageFromMenu('))
         self.assertIn('id!=menuMediaID',start)
+        # An escaping ObjC block made inside a reference-capturing C++ lambda
+        # borrows that capture slot even when the presenter copies the block.
+        self.assertLess(start.index('auto show=^{'),start.index('BOOL shown=PMPresentTransitionMedia('))
+        self.assertIn('if(!cutChecked([&]{show();}))',start)
+        self.assertIn('selector NOT submitted',start)
+        self.assertIn('selector Single submitted',start)
         route=definition(CUT,'void beginRouteCut(')
         for term in ('bridge.menuAuthored','resumeAuthoredLoad && menuMediaPlan==p','bridge.handle!=activeCutScene(r)',
                      'mediaOnly?nullptr:r.get<P>(owner,"cutOut")', 'authored && !mediaOnly'):
@@ -73,6 +84,107 @@ int main(){NSString key=1,wrong=2;PMNativeOSProgram p{&key};bool auth=false;
         self.assertLess(gate.index('if(!mediaOnly){'),gate.index('clone(r,prefab)'))
         content=(SRC/'PMContentRuntime.mm').read_text('utf-8-sig')
         self.assertIn('collect && resolveSiblings && pmnativecoordinator::ownsMenuSelector(r,selector)',content)
+
+    def test_deferred_press_callbacks_and_reentry(self):
+        # Drive the real ownership / replay branches with a fake GC and queues.
+        # Only translate ObjC messages, block syntax and the queue primitives.
+        body = '\n'.join(definition(MENU, sig) for sig in (
+            'static void clearMenuTap(', 'static P tapButton(',
+            'static void replayMenuStock(', 'static bool prepareMenuPress('))
+        for old,new in (
+            ('void (^stock)(void)','Stock stock'), ('void (^invoke)(void)','Stock invoke'),
+            ('^(PMNativeOSProgram *p,NSError *error)','[=](PMNativeOSProgram *p,NSError *error)'),
+            ('^{','[=]{'),
+            ('error.localizedDescription.UTF8String?:', ''), ('p.transitionError.UTF8String?:', ''),
+            ('dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),','timer('),
+            ('[PMNativeOSProgram loadChapter:key completion:finish]', 'load(finish)'),
+            ('[stock copy]', 'stock'), ('[key isEqual:menu.key]', '(key && key==menu.key)'),
+            ('[p.chapter isEqual:key]', '(p && p->chapter==key)'),
+            ('[menuKey(r,button) isEqual:menu.key]', '(menuKey(r,button)==menu.key)'),
+            ('[menuKey(*rt,tapButton(serial)) isEqual:key]', '(menuKey(*rt,tapButton(serial))==key)'),
+            ('[PMContentStore.shared hasChapterScript:key]', 'script')):
+            body = body.replace(old,new)
+        menu = MENU[MENU.index('enum class TapPhase'):MENU.index('static bool stockScene')].replace('void (^stock)(void)','Stock stock')
+        code=r'''
+#include <cassert>
+#include <cstdint>
+#include <functional>
+#include <algorithm>
+#include <string>
+#include <vector>
+#define nil nullptr
+using Stock=std::function<void()>;using P=void*;using NSString=int;using NSError=int;using NSUInteger=unsigned;
+NSString a,b,*current=&a;int play,other,owner;bool leaving=false,script=true,authoredPlaying=false,failLoad=false,failCheck=false;
+struct PMNativeOSProgram{NSString *chapter;} plan{&a}; PMNativeOSProgram *menuMediaPlan=nullptr;
+struct Runtime{int roots=0;void gchandle_free(unsigned h){assert(h==2 && roots--==1);}
+ unsigned gchandle_new(P p,bool pinned){assert(p==&play && pinned && roots++==0);return 2;}
+ P gchandle_get_target(unsigned h){return h==1?&owner:h==2?&play:nullptr;}
+ bool alive(P p){return p!=nullptr;} template<class T>T get(P,const char*){return leaving;}} r;
+using Fn=std::function<void(PMNativeOSProgram*,NSError*)>;std::vector<Fn> loads;std::vector<Stock> timers;
+void timer(Stock fn){timers.push_back(fn);} void load(Fn fn){if(failLoad)throw 1;loads.push_back(fn);}
+int activeCutScene(Runtime&){return 6;} NSString *menuKey(Runtime&,P p,bool=false){return !leaving&&p==&play?current:nullptr;}
+bool PMUnlockMediaBusy(){return false;}bool hasAuthoredCut(PMNativeOSProgram*){if(failCheck)throw 1;return false;}
+bool wantsOSHome(PMNativeOSProgram*,NSString*){return false;}int menuDestination(PMNativeOSProgram*){return 0;}
+namespace scene{bool canStageChapterSelector(Runtime&,int){return false;}}
+std::vector<std::string> events;void menuTrace(uint64_t,NSString*,const char*s){events.emplace_back(s);} void stopMenuMedia(){menuMediaPlan=nil;}void startMenuMedia(Runtime*,uint64_t,NSString*,PMNativeOSProgram*,NSUInteger){assert(false);}
+struct{struct{NSUInteger revision=1;}shared;}PMContentStore;
+template<class F>bool cutChecked(F f){try{f();return true;}catch(...){return false;}}
+''' + menu + body + r'''
+int main(){menu.runtime=&r;menu.owner=1;menu.handle=6;int called=0;
+ Stock hit=[&]{++called;};auto tap=[&](Stock fn){return prepareMenuPress(r,&play,fn);};
+ assert(tap(hit)&&tap(hit)&&loads.size()==1); ++PMContentStore.shared.revision;script=false;
+ loads[0](&plan,nil);timers[0]();assert(std::count(events.begin(),events.end(),"preflight: content revision changed")==1);
+ assert(std::count(events.begin(),events.end(),"dispatching original button listener")==1);assert(called==1 && !r.roots && !trip.plan);assert(!tap(hit));
+ script=true;assert(tap(hit));current=&b;assert(tap(hit));loads[1](&plan,nil);assert(called==1&&r.roots==1);
+ timers[2]();loads[2](&plan,nil);assert(called==2&&!r.roots);
+ current=&a;assert(tap(hit));assert(!prepareMenuPress(r,&other,hit));loads[3](&plan,nil);assert(called==2&&!r.roots);
+ assert(tap(hit));current=nil;loads[4](&plan,nil);assert(called==2&&!r.roots);current=&a;
+ failCheck=true;assert(tap([&]{++called;assert(tap(hit));leaving=true;}));loads[5](&plan,nil);
+ assert(tap(hit)&&!prepareMenuPress(r,&other,hit));timers[5]();assert(loads.size()==6&&called==3&&r.roots==1);
+ leaving=false;failLoad=true;assert(tap(hit));assert(called==4&&!r.roots);timers.back()();assert(called==4);
+ failLoad=false;assert(tap(hit));clearMenuTap();loads.back()(&plan,nil);timers.back()();assert(called==4&&!r.roots);
+}
+'''
+        with tempfile.TemporaryDirectory() as d:
+            run_cpp(self, compile_cpp(code,d,'deferred-play'))
+
+    def test_covered_submission_is_single_and_reentrant_safe(self):
+        # Exercise the production hold/completion handlers; the fake presenter
+        # retains callbacks for this fixture's lifetime, not past its stack.
+        start=definition(MENU,'static void startMenuMedia(')
+        handlers=start[start.index('__block bool loadClaimed'):start.index('            if(!shown)')]
+        handlers=handlers.replace('__block ','').replace('auto ended=^{','auto ended=[&]{').replace(
+            'BOOL shown=PMPresentTransitionMedia(video,timeline.view,cfg.duration,marker,sample,','present(').replace(
+            '^(void (^resume)(BOOL)){','[&](Resume resume){').replace('^(BOOL){','[&](bool){').replace(
+            '[resume copy]','resume').replace('p.page->entryTransition.reveal!=PMOSEntryRevealNone','true')
+        code=r'''
+#include <cassert>
+#include <functional>
+using BOOL=bool;const bool NO=false;using Resume=std::function<void(bool)>;using End=std::function<void(bool)>;
+using Hold=std::function<void(Resume)>;Hold hold;End endedNow;std::function<void()> delayed;
+void present(Hold h,End e){hold=h;endedNow=e;}int dispatch_get_main_queue(){return 0;}
+void dispatch_async(int,std::function<void()> f){delayed=f;}
+int menuMediaID,id,rev,serial,key,*rt=&key,p,cutTicket=1;bool authoredPlaying,targetPrepared=true,mapUnderMedia=true;
+enum class TapPhase{Dispatching,Leaving};enum class MenuHop{Selector};struct{void*stock;int serial;TapPhase phase;}menu;
+struct{MenuHop hop;int plan,rev;bool owned;int handle;}trip;Resume resumeAuthoredLoad;const auto nil=nullptr;
+int staged,ready,failed,logs,watches;bool eligible,accepted,reenter;
+bool valid(bool owned){return owned&&eligible;}template<class F>void cutChecked(F f){f();}
+bool stageFromMenu(int&,int,int){++staged;if(reenter)endedNow(true);return accepted;}
+void fallback(const char*){++failed;++menuMediaID;}void menuTrace(int,int,const char*){++logs;}
+void continueEntrance(int&,bool){++ready;}void cancelRouteCut(){assert(false);}void stopMenuMedia(){assert(false);}
+void watchMenuStaging(int,int,int,int){++watches;}
+void run(int mode){staged=ready=failed=logs=watches=0;id=++menuMediaID;accepted=mode!=1;eligible=mode!=2;reenter=mode==3;
+''' + handlers + r'''
+ if(mode==4)++menuMediaID;
+ Resume resume=[](bool b){assert(!b);};hold(resume);hold(resume);
+ if(delayed){auto f=delayed;delayed=nullptr;f();}else endedNow(true);
+ assert(staged==(mode==2||mode==4?0:1));assert(failed==(mode==1||mode==2));
+ assert(ready==(mode==0||mode==3));assert(logs==ready&&watches==ready);
+ hold=nullptr;endedNow=nullptr;}
+int main(){for(int mode=0;mode<5;++mode)run(mode);}
+'''
+        with tempfile.TemporaryDirectory() as d:
+            run_cpp(self, compile_cpp(code,d,'covered-play'))
 
     @unittest.skipUnless(os.getenv('PHIGROS_404_ANALYSIS'), 'needs retail dump.cs and matching player')
     def test_dump_and_retail_card_dispatch(self):

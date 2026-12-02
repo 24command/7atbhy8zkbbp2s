@@ -11,8 +11,9 @@ PMNativeOSProgram *menuMediaPlan=nil;
 void stopMenuMedia(){
     if(!menuMediaPlan)return;
     ++menuMediaID;menuMediaPlan=nil;
+    auto resume=resumeAuthoredLoad;resumeAuthoredLoad=nil; // detach before synchronous completion
     if(authoredPlaying){authoredPlaying=false;PMCancelUnlockMedia();}
-    auto resume=resumeAuthoredLoad;resumeAuthoredLoad=nil;if(resume)resume(NO);
+    if(resume)resume(NO);
 }
 void tickPreparedReveal(Runtime *runtime,transition::Ticket ticket,uint64_t mapVisit){
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,16*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
@@ -33,6 +34,17 @@ void showPreparedTarget(Runtime&r){
         r.call(mask,"set_color",{"UnityEngine.Color"},{transparent});
     }
 }
+// A persisted choice is issued only by a user's switch, never by a map refresh,
+// automatic checkpoint, uncovered staging list, or a test/gameplay return.
+static transition::Ticket preferenceTicket=0;
+static NSString *preferenceChapter=nil;
+void finishPreference(transition::Ticket ticket,bool ok,bool list){
+    if(!ticket || ticket!=preferenceTicket)return;
+    NSString *key=preferenceChapter;preferenceTicket=0;preferenceChapter=nil;
+    auto face=list?pmnativeosnavigation::Face::List:pmnativeosnavigation::Face::OS;
+    if(ok && [key isEqual:chapter] && navigation.showing(key.UTF8String?:"",face))
+        pmchapterface::write(NSUserDefaults.standardUserDefaults,key,face);
+}
 void finishRouteCut(transition::Ticket ticket,bool ok){
     if(ticket!=cutTicket)return;
     auto resume=resumeAuthoredLoad;auto revealed=mapRevealed;
@@ -44,8 +56,10 @@ void finishRouteCut(transition::Ticket ticket,bool ok){
     releaseEntryCover(*game);
     if(ok){
         if(listRevealed)normalStart(*game,selector); // Before a first-frame stock Back can detach it.
-        if(revealed)revealed();return;
+        if(revealed)revealed();
+        finishPreference(ticket,cutToList?listRevealed:(revealed && mode==Mode::map),cutToList);return;
     }
+    finishPreference(ticket,false,false);
     PMDiagnosticsWrite("Chapter OS: transition cancelled; restoring the current usable page");
     if(mode==Mode::listCut)mode=Mode::list;
     else if(mode==Mode::mapCut || (mapID && scene::activeRoot(*game))){
@@ -60,7 +74,7 @@ void continueEntrance(Runtime&r,bool animate=true){
     auto reveal=^{
         if(ticket!=cutTicket)return;
         entryStoryPlaying=false;
-        if(!cutChecked([&]{if(!mapUnderMedia)showPreparedTarget(*game);transition::reveal(ticket,animate);}))cancelRouteCut();
+        if(!cutChecked([&]{if(!mapUnderMedia)showPreparedTarget(*game);if(!transition::reveal(ticket,animate))throw std::runtime_error("Chapter OS: reveal rejected");}))cancelRouteCut();
     };
     // Preserve legacy onEnterMovie ordering: story first, then reveal the map.
     // The target is already ready, so a long story does not consume the load timeout.
@@ -167,5 +181,9 @@ void beginRouteCut(Runtime&r,Mode direction,bool autoEntry){
         else{if(authored)stopMenuMedia();if(direction==Mode::listCut){mode=Mode::list;releaseEntryCover(r);}else presentMap(r);}
     }
 }
-void beginManualCut(Runtime&r,Mode direction){beginRouteCut(r,direction,false);}
+void beginManualCut(Runtime&r,Mode direction){
+    if(cutTicket)return;
+    beginRouteCut(r,direction,false);
+    if(cutTicket){preferenceTicket=cutTicket;preferenceChapter=[chapter copy];}
+}
 void beginChapterCut(Runtime&r){beginRouteCut(r,Mode::listCut,true);}

@@ -68,6 +68,7 @@ namespace transition {
 transition::Ticket cutTicket=101;
 struct Bridge {bool cover=false;Runtime* runtime=nullptr;bool menuAuthored=false;} bridge;
 bool menuOwned=false;bool ownsMenuSelector(Runtime&r,P b){return menuOwned && &r==game && b==selector;}
+void finishPreference(transition::Ticket,bool,bool){}
 void stopMenuMedia(){} void normalStart(Runtime&,P){}
 uint64_t menuMediaID=0;P menuMediaPlan=nullptr;bool mapUnderMedia=false;
 std::function<void()> nextFrame;
@@ -127,6 +128,14 @@ void PMCancelUnlockMedia(){calls.push_back("cancel-media");if(storyDone){auto do
 void tickPreparedReveal(Runtime*,transition::Ticket,uint64_t){}
 void cancelRouteCut();
 """
+    media = (SRC/'PMUnlockMedia.mm').read_text('utf8')
+    code += '\n#include <cmath>\n' + media.split('// BEGIN PM_HELD_TRANSITION_CORE', 1)[1].split('// END PM_HELD_TRANSITION_CORE', 1)[0]
+    # Translate only UIKit's class query/message send. Execute the production
+    # cancellation branch and timeline, not a second model of their policy.
+    code += 'bool ordinaryMedia=false;int dismissals=0; PMHeldTransition::Timeline movie(false,2.4,1);\n'
+    code += definition(media, 'void PMCancelSelectorUnlockMedia(').replace(
+        '[activeMedia isKindOfClass:PMUnlockMediaView.class]', 'ordinaryMedia').replace(
+        '[activeMedia finish:NO]', '(++dismissals,movie.finish(false))')
     for text, signature in ((COORD,'bool selectorReady('), (CUT,'int activeCutScene('),
                             (CUT,'void showPreparedTarget('), (CUT,'void finishRouteCut(')):
         code += definition(text, signature) + '\n'
@@ -192,12 +201,20 @@ void nativeTargetReady(){
 }
 void authoredTargetReady(){
     mapID=22;mode=Mode::entering;authoredPlaying=true;int resumed=0;
-    resumeAuthoredLoad=[&](bool yes){assert(yes && targetPrepared && cutTicket);++resumed;};
+    using namespace PMHeldTransition;
+    movie.advance(0,true,0);assert(movie.advance(1.25,true,0)==Event::Load && movie.time==1);
+    PMCancelSelectorUnlockMedia(); // Single unload of the hidden SongSelector
+    assert(!dismissals && movie.advance(2,true,0)==Event::None && movie.time==1);
+    resumeAuthoredLoad=[&](bool yes){assert(yes && targetPrepared && cutTicket);
+        assert(movie.resume(yes)==Event::None && movie.phase==Phase::Playing);++resumed;};
     targetReady(runtime);assert(resumed==0 && mapUnderMedia && nextFrame);
     auto pump=nextFrame;pump();assert(!resumed); // timer != a newly rendered frame
     ++runtime.frame;pump=nextFrame;pump();assert(resumed==1 && !resumeAuthoredLoad);
     assert(mapVisible && mapRunning && !mapInput && transition::readyCalls==1 && !transition::revealCalls);
     targetReady(runtime);assert(resumed==1); // Media worker alone releases its hold.
+    assert(movie.advance(.8,true,0)==Event::None && movie.time>1.7 && !mapInput);
+    assert(movie.advance(.7,true,0)==Event::Complete && movie.succeeded);
+    ordinaryMedia=true;PMCancelSelectorUnlockMedia();assert(dismissals==1); // ordinary unlock still closes
 }
 void selectorStaging(){
     listStaging=true;cutToList=true;mode=Mode::returning;
@@ -331,6 +348,11 @@ class CoordinatorTransitionBehavior(unittest.TestCase):
 
     def test_native_ready_starts_clock_but_input_waits_for_finish(self):
         run_cpp(self, self.executable, 'native-ready')
+
+    def test_selector_disable_uses_scoped_cleanup_only(self):
+        self.assertIn('pmunlock::clear(R(),true)', definition(HOOK,'void onSelectorOff('))
+        cleanup = definition((SRC/'PMUnlockRuntime.mm').read_text('utf8'),'void clear(')
+        self.assertIn('if(selectorTeardown)PMCancelSelectorUnlockMedia();else PMCancelUnlockMedia();', cleanup)
 
     def test_authored_continuation_needs_visible_rendered_noninteractive_map(self):
         run_cpp(self, self.executable, 'authored-ready')
