@@ -28,7 +28,10 @@ class ChallengeAccess(unittest.TestCase):
   self.assertIn('if(cutTicket)cancelRouteCut();else abortSelectorEntry(r);',staged)
   self.assertIn('if(pmunlock::blockChallengeButton(R(),self))return true;',hook)
   self.assertIn('if(pmunlock::blockChallengeButton(R(),self))return;',hook)
-  self.assertIn('if(!dispatchModButton(self))orig',hook)
+  press=hook.split('void onPress(P self,P mi){',1)[1].split('void onPointerClick(',1)[0]
+  self.assertLess(press.index('if(dispatchModButton(self))return;'),press.index('auto stock='))
+  self.assertIn('orig<VoidFn>(h::button)(self,mi);',press)
+  self.assertIn('if(!pmnativecoordinator::chapterPlay(R(),self,stock))stock();',press)
  def test_navigation_remains_independent(self):
   s=(ROOT/'PhiMod/Sources/PMUnlockRuntime.mm').read_text(encoding='utf-8')
   self.assertIn('r.put(item,"<Unlocked>k__BackingField",true)',s)

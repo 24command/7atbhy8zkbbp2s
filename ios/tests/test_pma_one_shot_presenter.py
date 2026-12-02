@@ -10,7 +10,8 @@ ROOT=Path(__file__).resolve().parents[1]
 SRC=ROOT/'PhiMod/Sources'
 MEDIA=(SRC/'PMUnlockMedia.mm').read_text(encoding='utf-8')
 SECTIONS={'gif_tick': (' if(self.gif){', ' }else if(self.player){'), 'video_tick': (' }else if(self.player){', '\n- (void)finish:(BOOL)completed{'), 'gif_open': ('if([path.pathExtension.lowercaseString isEqualToString:@"gif"]){', ' }else if([path.pathExtension.lowercaseString isEqualToString:@"mp4"]'), 'video_open': (' }else if([path.pathExtension.lowercaseString isEqualToString:@"mp4"]', '\n}\n\n\n// BEGIN PM_HELD_TRANSITION_CORE'), 'held_transition': ('// BEGIN PM_HELD_TRANSITION_CORE', '\x00')}
-HASHES={'gif_tick': 'f8848919472ce9b07f28153f22dc5f37f962697976401e606fa99718a4fa37d0', 'video_tick': '3e644e03e93fbf27b6f16a9680dc0d55a7674c14132133e98b149895d4f4f62f', 'gif_open': '61980d139a5b1552abbf94abb8a6e260d06bc8c2f48841c41e443c0eaf5d6209', 'video_open': 'acbec78dcbd15df9a56b3a0e7e8b39c2de92be5df73eb932d2f650dd5a43508f', 'held_transition': 'bece331c729f0b3d281ff8ba1a62e3d68b51dd89d05d62ab97c8c40821ecdd3e'}
+# Held baseline includes the verified legacy Unity window lookup; test_transition_media pins the previous body separately.
+HASHES={'gif_tick': 'f8848919472ce9b07f28153f22dc5f37f962697976401e606fa99718a4fa37d0', 'video_tick': '3e644e03e93fbf27b6f16a9680dc0d55a7674c14132133e98b149895d4f4f62f', 'gif_open': '61980d139a5b1552abbf94abb8a6e260d06bc8c2f48841c41e443c0eaf5d6209', 'video_open': 'acbec78dcbd15df9a56b3a0e7e8b39c2de92be5df73eb932d2f650dd5a43508f', 'held_transition': '15100eedbbe3bfb81f5386b81197c5b5ade1ea4a532bc6c1fe7c0a785a92cda0'}
 def between(s,a,b):return s.split(a,1)[1].split(b,1)[0]
 class PMAOneShot(unittest.TestCase):
     def test_actual_portable_playback(self):
