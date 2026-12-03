@@ -25,7 +25,7 @@ class EntryTimelineAdapter(unittest.TestCase):
         self.assertIn("- (void)sample:(double)seconds;", HEADER)
         prepare = SOURCE.split("+ (void)prepareWithProgram:", 1)[1]
         self.assertLess(prepare.index("dispatch_async(dispatch_get_main_queue()"), prepare.index("completion(nil"))
-        self.assertIn("dispatch_async(dispatch_get_main_queue(), ^{ completion(nil, error); })", prepare)
+        self.assertIn("dispatch_async(dispatch_get_main_queue(), ^{ if(!token.cancelled)completion(nil, error); })", prepare)
         self.assertLess(prepare.rindex("dispatch_async(dispatch_get_main_queue()"), prepare.index("initWithPlan:*plan"))
         self.assertIn("program.transitionError", prepare)
 

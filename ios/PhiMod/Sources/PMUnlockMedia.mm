@@ -1,4 +1,5 @@
 #import "PMUnlockMedia.h"
+#import "PMUnlockLegacyWindow.h"
 #import <AVFoundation/AVFoundation.h>
 #import <ImageIO/ImageIO.h>
 #import <QuartzCore/QuartzCore.h>
@@ -175,6 +176,7 @@ BOOL PMPresentUnlockMedia(NSString*path,NSString*cover,NSString*title,void(^comp
 BOOL PMPresentUnlockMediaWithPolicy(NSString*path,NSString*cover,NSString*title,BOOL strict,BOOL skippable,void(^completion)(BOOL)){
  if(!NSThread.isMainThread||activeMedia||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return NO;
  UIWindow*window=nil;for(UIScene*scene in UIApplication.sharedApplication.connectedScenes)if(scene.activationState==UISceneActivationStateForegroundActive&&[scene isKindOfClass:UIWindowScene.class])for(UIWindow*w in ((UIWindowScene*)scene).windows)if(w.isKeyWindow)window=w;
+ if(!window)window=PMUnlockLegacyUnityWindow();
  if(!window||window.rootViewController.presentedViewController)return NO;
  PMUnlockMediaView*v=[[PMUnlockMediaView alloc]initWithFrame:window.bounds];v.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;v.backgroundColor=UIColor.blackColor;v.accessibilityViewIsModal=YES;v.completion=completion;v.cover=cover;v.created=CACurrentMediaTime();v.lastFrame=NSNotFound;
  v.image=[UIImageView new];v.image.contentMode=UIViewContentModeScaleAspectFit;[v addSubview:v.image];

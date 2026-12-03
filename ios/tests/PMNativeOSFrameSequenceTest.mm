@@ -30,6 +30,8 @@ int main() { @autoreleasepool {
     auto invalid = [&](NSString *key,id value) { NSMutableDictionary *d=[valid mutableCopy];d[key]=value;write(d);NSError *e=nil;assert(!PMOSFrameSequenceOpen(path,&e));assert(e); };
     write(valid); NSError *error=nil; NSObject *sequence=PMOSFrameSequenceOpen(path,&error);
     assert(sequence && !error && PMOSFrameSequenceCount(sequence)==2 && PMOSFrameSequenceDelay(sequence)==.5);
+    NSProgress *cancelled=[NSProgress discreteProgressWithTotalUnitCount:1];[cancelled cancel];
+    assert(!PMOSFrameSequenceOpenForEntry(path,cancelled,&error) && !error);
     CGImageRef image=PMOSFrameSequenceCopyFrame(sequence,0,2,&error);assert(image && CGImageGetWidth(image)==2 && CGImageGetHeight(image)==1);CGImageRelease(image);
     assert(!PMOSFrameSequenceCopyFrame(sequence,2,2,&error));
     assert(!PMOSFrameSequenceCopyFrame(sequence,0,0,&error));

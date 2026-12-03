@@ -126,7 +126,11 @@ NSData *readFile(int directory, NSString *name, size_t limit, NSError **error) {
 @end
 
 NSObject *PMOSFrameSequenceOpen(NSString *path, NSError **error) {
+    return PMOSFrameSequenceOpenForEntry(path,nil,error);
+}
+NSObject *PMOSFrameSequenceOpenForEntry(NSString *path, NSProgress *token, NSError **error) {
     if (error) *error = nil;
+    if(token.cancelled)return nil;
     if (!basename(path.lastPathComponent,@"pma")) { reject(error,@"Invalid sequence manifest filename"); return nil; }
     PMNativeOSFrameSequence *sequence = [PMNativeOSFrameSequence new];
     sequence->directoryFD = openMediaDirectory(path.stringByDeletingLastPathComponent,error);
@@ -147,10 +151,14 @@ NSObject *PMOSFrameSequenceOpen(NSString *path, NSError **error) {
     if (!names.count || names.count > 4096 || double(names.count) / fps > 600.) {
         reject(error,@"Sequence exceeds 4096 frames or 600 seconds, or is empty"); return nil;
     }
+    NSMutableSet *validated=[NSMutableSet new];
     for (id name in names) {
+        if(token.cancelled)return nil;
         if (!basename(name,@"png")) { reject(error,@"Sequence frame must be a local PNG basename"); return nil; }
+        if([validated containsObject:name])continue;
         FD frame(openFile(sequence->directoryFD,name,FrameLimit));
         if (frame.value < 0) { reject(error,@"Missing, linked, nonregular or oversized sequence frame"); return nil; }
+        [validated addObject:name];
     }
     sequence->frames = [names copy]; sequence->width = [root[@"width"] unsignedIntegerValue];
     sequence->height = [root[@"height"] unsignedIntegerValue]; sequence->fps = fps;
@@ -182,7 +190,7 @@ CGImageRef PMOSFrameSequenceCopyFrame(NSObject *object, NSUInteger index, NSUInt
         }
         image = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)@{
             (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
-            (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(pixels),
+            (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(std::min(pixels,std::max(sequence->width,sequence->height))),
             (__bridge NSString *)kCGImageSourceShouldCacheImmediately:@YES});
         if (!image) reject(error,@"Sequence PNG decode failed");
     } @finally { CFRelease(source); }

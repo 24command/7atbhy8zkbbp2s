@@ -141,6 +141,12 @@ static void challengePresentation(lua_State *L, PMOSChallenge *c, int songs) {
     c->showDetail = lua_isnil(L, -1) || lua_toboolean(L, -1);
     lua_pop(L, 1);
 
+    c->introOnReplay=fieldBool(L,"introOnReplay");
+    lua_getfield(L, 1, "introSkippable");
+    if (!lua_isnil(L, -1) && !lua_isboolean(L, -1)) luaL_error(L, "introSkippable expects true or false");
+    c->introSkippable = lua_isnil(L, -1) || lua_toboolean(L, -1);
+    lua_pop(L, 1);
+
     c->introCount = presentationArray(L, "intro", PMOSMaxChallengeIntro);
     for (int i = 0; i < c->introCount; ++i) {
         lua_rawgeti(L, -1, i + 1);

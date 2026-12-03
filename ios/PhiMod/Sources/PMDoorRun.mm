@@ -12,6 +12,7 @@ extern NSString *PMDoorRunTestRoot(void);
 #include "../Core/PMChapterVM.h"
 #include <climits>
 #include <mutex>
+#include <atomic>
 #include <cstdint>
 #include "../Core/PMChapterLife.inc"
 
@@ -40,7 +41,9 @@ int incrementCounter(NSNumber *previous) {
  int value = previous.intValue;
  return value >= INT_MAX ? INT_MAX : MAX(value, 0) + 1;
 }
+std::atomic<uint64_t> doorSubmissions{0};
 void enqueueProgress(NSString *chapter, NSDictionary *(^update)(NSDictionary *)) {
+ ++doorSubmissions;
  dispatch_async(writes(), ^{ @autoreleasepool {
   PMOSAuthorProgress *store = [[PMOSAuthorProgress alloc] initWithRoot:progressRoot() chapter:chapter];
   if (![store updateValues:update]) PMDiagnosticsWrite("Chapter OS door progress could not be saved");
@@ -223,4 +226,5 @@ static void enqueueOutcome(NSString *chapter,NSString *door,int tier,BOOL clear,
    return updates;
  });
 }
+uint64_t PMDoorSubmissionRevision(){return doorSubmissions.load();}
 void PMDoorProgressBarrier(){dispatch_sync(writes(),^{});}

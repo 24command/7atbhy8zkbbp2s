@@ -410,11 +410,13 @@ static void testChallengeCues(void) {
 
 static void testChallengeValidation(void) {
     assert(run(CHALLENGE_FIXTURE "challenge(d); d.id='full'; d.showDetail=false;"
-        "d.intro={'first.GiF','clip 2.MP4','third.gif','last.mp4'};"
+        "d.introOnReplay=true; d.introSkippable=false; d.intro={'first.GiF','clip 2.MP4','third.gif','last.mp4'};"
         "d.nextSongs={{song=3,difficulty='IN'},{song=2}}; challenge(d);"
-        "d.id='empty'; d.intro={}; d.nextSongs={}; d.showDetail=true; challenge(d)"));
+        "d.id='empty'; d.introSkippable=true; d.intro={}; d.nextSongs={}; d.showDetail=true; challenge(d)"));
     const PMOSChallenge *c = &p.challenges[1];
     assert(p.challengeCount == 3 && c->song == 1 && !c->showDetail && c->introCount == 4);
+    assert(p.challenges[0].introSkippable && !c->introSkippable && p.challenges[2].introSkippable);
+    assert(!p.challenges[0].introOnReplay && c->introOnReplay);
     assert(!strcmp(c->intro[0], "first.GiF") && !strcmp(c->intro[1], "clip 2.MP4") &&
            !strcmp(c->intro[2], "third.gif") && !strcmp(c->intro[3], "last.mp4"));
     assert(c->nextSongCount == 2 && c->nextSongs[0].song == 3 && !strcmp(c->nextSongs[0].difficulty, "IN"));
@@ -428,6 +430,7 @@ static void testChallengeValidation(void) {
     const char *bad[] = {
         "d.intro={'@stock/c9/to-phase-2.mp4'}", "d.intro={'@stock/c9/../to-phase-2'}",
         "d.intro={'@stock/c9/after-deduction\\0.mp4'}", "d.intro={'@stock/C8/321-unlock'}",
+        "d.introOnReplay=1", "d.introSkippable=0", "d.introSkippable='false'",
         "d.showDetail=0", "d.showDetail='false'", "d.intro='a.gif'", "d.intro={false}",
         "d.intro={'a.gif','a.gif','a.gif','a.gif','a.gif'}", "d.intro={[2]='a.gif'}", "d.intro={x='a.gif'}",
         "d.intro={'../a.gif'}", "d.intro={'.a.gif'}", "d.intro={'a/b.gif'}", "d.intro={'a\\\\b.mp4'}",

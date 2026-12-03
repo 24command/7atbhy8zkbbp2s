@@ -176,7 +176,7 @@ typedef struct {
     int noPause, preview, replayCount;
     PMOSChallengeSong replaySongs[PMOSMaxChallengeReplays];
     int cueStart, cueCount;
-    int introCount, showDetail, nextSongCount; /* showDetail defaults to 1. Zero starts play after intro. */
+    int introCount, introSkippable, introOnReplay, showDetail, nextSongCount; /* showDetail defaults to 1. Zero starts play after intro. */
     char intro[PMOSMaxChallengeIntro][256]; /* Local GIF/MP4 basenames in playback order. */
     PMOSChallengeSong nextSongs[PMOSMaxChallengeNextSongs]; /* After each clear, in order. */
     int songSuppressed;
@@ -243,6 +243,7 @@ typedef struct {
                             Absent video duration means intrinsic end; host must
                             reject/fallback for overlong media, never silently clamp. */
     int hasDuration, hasAt; /* Preserve an explicit at=0. */
+    int exitToChapter; /* Explicit map Back may reuse this PMA; default off. */
 } PMOSEntryTransition;
 /* Native accepts only covered; authored transitions default to end. Native
    covered is a host signal. Authored covered requires at as an author-declared

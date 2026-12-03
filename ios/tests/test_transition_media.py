@@ -56,6 +56,10 @@ class HeldTransitionTests(unittest.TestCase):
             self.assertEqual(legacy.count(old), 1, 'missing/ambiguous PMA integration: ' + old)
             legacy = legacy.replace(old, new, 1)
 
+        # The ordinary presenter now accepts a verified scene-less Unity window.
+        # Project only that fallback out; retain the original media baseline.
+        replace_once('#import "PMUnlockLegacyWindow.h"\n', '')
+        replace_once(' if(!window)window=PMUnlockLegacyUnityWindow();\n', '')
         # This separate teardown API leaves the legacy all-owner cancel unchanged.
         replace_once('void PMCancelSelectorUnlockMedia(void){\n if([activeMedia isKindOfClass:PMUnlockMediaView.class])[activeMedia finish:NO];\n}\n', '')
         # Project the explicit default (skippable=True) onto the same legacy
@@ -120,6 +124,20 @@ class HeldTransitionTests(unittest.TestCase):
         legacy = legacy.replace('static UIView<PMMediaPresentation> *activeMedia;', 'static PMUnlockMediaView *activeMedia;', 1)
         legacy = legacy.replace(' if(![activeMedia isKindOfClass:PMUnlockMediaView.class])return;\n PMUnlockMediaView *view=(PMUnlockMediaView*)activeMedia;', ' PMUnlockMediaView *view=activeMedia;', 1)
         self.assertEqual(hashlib.sha256((legacy.rstrip()+'\n').encode()).hexdigest(), 'fe5caa97994f93888b75609d68e1e10e9845d7e21c6ff4b9da013b4e0c2a9abe')
+
+    def test_legacy_window_is_a_last_resort_at_both_gates(self):
+        src = IOS / 'PhiMod/Sources'
+        actions = (src/'PMNativeOSActions.mm').read_text(encoding='utf-8')
+        gate = actions.split('UIWindow *gameWindow() {', 1)[1].split('\n}', 1)[0]
+        self.assertLess(gate.index('if (result || w.hidden'), gate.index('return result ?: PMUnlockLegacyUnityWindow();'))
+        ordinary = SOURCE.split('BOOL PMPresentUnlockMediaWithPolicy(', 1)[1].split('PMUnlockMediaView*v=', 1)[0]
+        self.assertLess(ordinary.index('if(w.isKeyWindow)window=w'), ordinary.index('if(!window)window=PMUnlockLegacyUnityWindow();'))
+        helper = (src/'PMUnlockLegacyWindow.h').read_text(encoding='utf-8')
+        for guard in ('!NSThread.isMainThread', 'applicationState != UIApplicationStateActive',
+                      'PMGameplayUnityView().window', 'game.windowScene', '!game.isKeyWindow',
+                      'game.hidden', 'game.windowLevel != UIWindowLevelNormal', '!game.rootViewController',
+                      'game.rootViewController.presentedViewController'):
+            self.assertIn(guard, helper)
 
     def test_held_transition_implementation_is_unchanged(self):
         # Baseline predates PMA; the separate held-transition presenter must not

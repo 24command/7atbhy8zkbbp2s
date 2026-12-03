@@ -105,9 +105,38 @@ inline bool imageBytes(size_t width, size_t height, size_t remaining, size_t &ro
     bytes = row * height;
     return bytes <= remaining;
 }
+// Keep an exact-time fallback for every frame. Use actual manifest aspect rather
+// than charging landscape frames as squares. Native detail is a small lookahead.
+constexpr size_t detailBudget = 16u * 1024u * 1024u;
+inline unsigned sequenceEdge(size_t w,size_t h,size_t count,size_t bytesPerPixel=4){
+    if(!w || !h || w>2048 || h>2048 || !count || count>4096 || !bytesPerPixel || bytesPerPixel>16)return 0;
+    const size_t native=std::max(w,h),limit=decodedBudget/count;
+    unsigned lo=0,hi=unsigned(native);
+    while(lo<hi){unsigned m=(lo+hi+1)/2;
+        size_t row=(((w*m+native-1)/native)*bytesPerPixel+63)&~size_t(63);
+        if(row*((h*m+native-1)/native)<=limit)lo=m;else hi=m-1;}
+    return lo;
+}
+// One jump per run of identical PNG names. A long covered hold must not hide
+// the first reveal frames from prefetch or cause a scan per display tick.
+template<class Equal> std::vector<size_t> sequenceRunEnds(size_t count,Equal equal){
+    std::vector<size_t> ends(count);
+    for(size_t i=count;i>0;--i)ends[i-1]=(i<count && equal(i-1,i))?ends[i]:i;
+    return ends;
+}
+// The first changed image gives cold playback actual motion, even when many
+// opening slots repeat. The exact load/end images may never be substituted.
 inline size_t sequenceFrame(double seconds,double delay,size_t count){
     if(!count || !(delay>0) || !std::isfinite(seconds) || seconds<=0)return 0;
     return size_t(std::min(double(count-1),std::floor(seconds/delay)));
+}
+template<class Equal> std::vector<size_t> entrySeeds(size_t count,double delay,double marker,Equal equal){
+    if(!count)return {};
+    std::vector<size_t> result{0,sequenceFrame(marker,delay,count),count-1};
+    size_t motion=1;while(motion<count && equal(0,motion))++motion;
+    if(motion<count)result.push_back(motion);
+    std::sort(result.begin(),result.end());result.erase(std::unique(result.begin(),result.end()),result.end());
+    return result;
 }
 inline bool validNode(const PMOSNode &n, int index, const std::vector<PMOSNode> &nodes, int screen) {
     if (n.parent < -1 || n.parent >= index ||
@@ -451,49 +480,152 @@ PMEntryTimelineBitmap *decodeStill(NSString *path, unsigned edge, size_t &remain
     PMEntryTimelineRootView *_root;
     UIImageView *_sequenceView;
     NSArray<UIImage *> *_frames;
+    NSMutableDictionary<NSString *,UIImage *> *_streamBase;
+    NSProgress *_streamLife;
+    BOOL _sequenceFailed;
     double _frameDelay;
-    NSUInteger _displayed;
+    NSUInteger _displayed, _detailSlots;
+    NSObject *_sequence;
+    NSProgress *_detailToken;
+    NSArray<NSString *> *_names;
+    NSMutableDictionary<NSString *,UIImage *> *_detail;
+    NSSet<NSString *> *_wanted;
+    std::vector<size_t> _runEnds;
+    BOOL _fetching, _detailFailed;
 
 }
 - (instancetype)initWithRoot:(PMEntryTimelineRootView *)root {
     if ((self = [super init])) _root = root;
     return self;
 }
-- (instancetype)initWithFrames:(NSArray<UIImage *> *)frames delay:(double)delay {
+- (instancetype)initWithFrames:(NSArray<UIImage *> *)frames delay:(double)delay sequence:(NSObject *)seq first:(UIImage *)first slots:(NSUInteger)slots base:(NSDictionary *)base {
     if((self=[super init])) {
-        _frames=[frames copy]; _frameDelay=delay;
-        _sequenceView=[[UIImageView alloc] initWithImage:frames.firstObject];
+        _frames=[frames copy]; _frameDelay=delay;_displayed=NSNotFound;
+        if(base){_streamBase=[base mutableCopy];_names=PMOSFrameSequenceNames(seq);
+            _streamLife=[NSProgress discreteProgressWithTotalUnitCount:1];}
+        if(slots){_detailToken=[NSProgress discreteProgressWithTotalUnitCount:1];_sequence=seq;_names=PMOSFrameSequenceNames(seq);_detailSlots=slots;
+            _runEnds=pmentrytimeline::sequenceRunEnds(_names.count,[&](size_t a,size_t b){return [_names[a] isEqual:_names[b]];});
+            _detail=[@{_names.firstObject:first} mutableCopy];}
+        _sequenceView=[[UIImageView alloc] initWithImage:first];
         _sequenceView.contentMode=UIViewContentModeScaleAspectFill;
         _sequenceView.clipsToBounds=YES; _sequenceView.opaque=NO;
         _sequenceView.userInteractionEnabled=NO; _sequenceView.backgroundColor=UIColor.clearColor;
         _sequenceView.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+        [self sample:0]; // Fill the native window while a prepared entry is idle.
     }
     return self;
 }
+- (void)dealloc { [_streamLife cancel];[_detailToken cancel]; }
+- (BOOL)sequenceFailed {return _sequenceFailed;}
 - (UIView *)view { return _sequenceView ?: (UIView *)_root; }
 - (void)sample:(double)seconds {
     if(!_sequenceView){[_root sample:seconds];return;}
     if(!std::isfinite(seconds))return;
-    NSUInteger index=pmentrytimeline::sequenceFrame(seconds,_frameDelay,_frames.count);
-    if(index!=_displayed){_sequenceView.image=_frames[index];_displayed=index;}
+    NSUInteger index=pmentrytimeline::sequenceFrame(seconds,_frameDelay,_streamBase?_names.count:_frames.count);
+    if(index!=_displayed){
+        _displayed=index;
+        if(_sequence && (index==0 || ![_names[index-1] isEqual:_names[index]] || ![_wanted containsObject:_names[index]])){
+            NSMutableSet *wanted=[NSMutableSet new];
+            for(NSUInteger i=index,runs=0;i<_names.count && runs<24 && wanted.count<_detailSlots;i=_runEnds[i],++runs)
+                [wanted addObject:_names[i]];
+            _wanted=wanted;
+            for(NSString *key in _detail.allKeys)if(![wanted containsObject:key])[_detail removeObjectForKey:key];
+        }
+        UIImage *image=(_sequence?_detail[_names[index]]:nil) ?: (_streamBase?_streamBase[_names[index]]:_frames[index]);
+        // Cold underrun: keep the last valid image rather than showing a blank
+        // or a future frame. The load marker and final frame are always seeded.
+        if(image)_sequenceView.image=image;
+    }
+    [self fillDetail];
 }
-+ (void)prepareSequence:(NSString *)path duration:(double)duration completion:(PMNativeOSEntryTimelineCompletion)completion {
-    CGFloat edge=std::max(UIScreen.mainScreen.bounds.size.width,UIScreen.mainScreen.bounds.size.height)*UIScreen.mainScreen.scale;
+// Only one native decode may be queued per presenter; never delay the clock or
+// display the previous frame on a miss/seek. Repeated names share one bitmap.
+- (void)fillDetail {
+    if(!_sequence || _fetching || _detailFailed || _detail.count>=_wanted.count)return;
+    NSUInteger i=_displayed;
+    while(i<_names.count && [_wanted containsObject:_names[i]] && _detail[_names[i]])i=_runEnds[i];
+    if(i>=_names.count || ![_wanted containsObject:_names[i]])return;
+    NSString *name=_names[i];NSObject *seq=_sequence;NSProgress *token=_detailToken;_fetching=YES;
+    __weak PMNativeOSEntryTimeline *weakSelf=self;
+    dispatch_async(decodeQueue(),^{ @autoreleasepool {
+        if(token.cancelled)return;
+        CGImageRef cg=PMOSFrameSequenceCopyFrame(seq,i,2048,nil);
+        UIImage *image=cg?[UIImage imageWithCGImage:cg]:nil;if(cg)CGImageRelease(cg);
+        dispatch_async(dispatch_get_main_queue(),^{
+            PMNativeOSEntryTimeline *owner=weakSelf;if(!owner)return;
+            owner->_fetching=NO;if(!image){owner->_detailFailed=YES;return;}
+            if(CGImageGetBytesPerRow(image.CGImage)*CGImageGetHeight(image.CGImage)>pmentrytimeline::detailBudget/owner->_detailSlots){
+                owner->_detailFailed=YES;return;
+            }
+            if([owner->_wanted containsObject:name]){
+                owner->_detail[name]=image;
+                if([owner->_names[owner->_displayed] isEqual:name])owner->_sequenceView.image=image;
+            }
+            [owner fillDetail];
+        });
+    }});
+}
+// All CG work stays on the decoder queue. Tail lifetime transfers to the view:
+// unloading the source menu must NOT cancel a presentation spanning that unload.
+- (void)fillRemaining:(NSObject *)seq pixels:(NSUInteger)pixels budget:(size_t)budget {
+    __weak PMNativeOSEntryTimeline *weakSelf=self;
+    NSArray *names=_names;NSSet *seed=[NSSet setWithArray:_streamBase.allKeys];NSProgress *life=_streamLife;
+    dispatch_async(decodeQueue(),^{ @autoreleasepool {
+        NSMutableSet *seen=[seed mutableCopy];size_t left=budget;
+        for(NSUInteger i=0;i<names.count;++i){ @autoreleasepool {
+            if(life.cancelled)return;
+            NSString *key=names[i];if([seen containsObject:key])continue;
+            [seen addObject:key];CGImageRef cg=PMOSFrameSequenceCopyFrame(seq,i,pixels,nil);
+            size_t cost=cg?CGImageGetBytesPerRow(cg)*CGImageGetHeight(cg):0;
+            UIImage *image=cost && cost<=left?[UIImage imageWithCGImage:cg]:nil;if(cg)CGImageRelease(cg);
+            dispatch_async(dispatch_get_main_queue(),^{
+                PMNativeOSEntryTimeline *owner=weakSelf;if(!owner)return;
+                if(!image){owner->_sequenceFailed=YES;return;}
+                owner->_streamBase[key]=image;
+                if([owner->_names[owner->_displayed] isEqual:key] && !owner->_detail[key])owner->_sequenceView.image=image;
+            });
+            if(!image)return;left-=cost;
+        }}
+    }});
+}
++ (void)prepareSequence:(NSString *)path duration:(double)duration token:(NSProgress *)token completion:(PMNativeOSEntryTimelineCompletion)completion {
+    [self prepareMenuSequence:path duration:duration marker:NAN token:token completion:completion];
+}
++ (void)prepareMenuSequence:(NSString *)path duration:(double)duration marker:(double)marker token:(NSProgress *)token completion:(PMNativeOSEntryTimelineCompletion)completion {
     dispatch_async(decodeQueue(), ^{ @autoreleasepool {
-        NSError *error=nil; NSObject *seq=PMOSFrameSequenceOpen(path,&error);
-        NSMutableArray<UIImage *> *frames=[NSMutableArray new];double delay=0;
+        if(token.cancelled)return;
+        NSError *error=nil; NSObject *seq=PMOSFrameSequenceOpenForEntry(path,token,&error);
+        NSMutableArray<UIImage *> *frames=[NSMutableArray new];double delay=0;UIImage *first=nil;NSUInteger slots=0,basePixels=0;size_t remaining=pmentrytimeline::decodedBudget;
+        NSDictionary *base=nil;
         if(seq){
             NSArray<NSString *> *names=PMOSFrameSequenceNames(seq);
             delay=PMOSFrameSequenceDelay(seq);
             if(!names.count || std::abs(names.count*delay-duration)>0.51*delay)error=entryError(@"Sequence duration must match the entry timeline");
             NSMutableDictionary<NSString *,UIImage *> *unique=[NSMutableDictionary new];
-            unsigned pixels=pmentrytimeline::decodeEdge(edge,[NSSet setWithArray:names].count);
-            if(!pixels)error=entryError(@"Too many distinct entry frames");
-            size_t remaining=pmentrytimeline::decodedBudget;
-            for(NSUInteger i=0;!error && i<names.count;++i){ @autoreleasepool {
+            CGImageRef native=!error && !token.cancelled?PMOSFrameSequenceCopyFrame(seq,0,2048,&error):nullptr;
+            size_t w=0,h=0;unsigned pixels=0;
+            if(native){w=CGImageGetWidth(native);h=CGImageGetHeight(native);
+                pixels=pmentrytimeline::sequenceEdge(w,h,[NSSet setWithArray:names].count,
+                    std::max<size_t>(4,(CGImageGetBitsPerPixel(native)+7)/8));
+                first=[UIImage imageWithCGImage:native];
+                if(pixels<std::max(w,h)){
+                    // Charge conservatively for padded rows and 16-bit source PNGs.
+                    size_t worstRow=std::max(CGImageGetBytesPerRow(native),(w*8+255)&~size_t(255));
+                    slots=std::min<size_t>(8,pmentrytimeline::detailBudget/(worstRow*h));
+                }
+                CGImageRelease(native);
+            }
+            if(!pixels && !error)error=entryError(@"Invalid entry sequence dimensions or frame count");
+            NSMutableIndexSet *indices=[NSMutableIndexSet indexSet];
+            if(!error && std::isfinite(marker)){
+                for(auto index:pmentrytimeline::entrySeeds(names.count,delay,marker,[&](size_t a,size_t b){return [names[a] isEqual:names[b]];}))
+                    [indices addIndex:index];
+            }else [indices addIndexesInRange:NSMakeRange(0,names.count)];
+            for(NSUInteger i=indices.firstIndex;!error && i!=NSNotFound;i=[indices indexGreaterThanIndex:i]){ @autoreleasepool {
+                if(token.cancelled)return;
                 NSString *key=names[i];UIImage *img=unique[key];
                 if(!img){
-                    CGImageRef cg=PMOSFrameSequenceCopyFrame(seq,i,pixels,&error);
+                    CGImageRef cg=i==0 && pixels==std::max(w,h)?CGImageRetain(first.CGImage):PMOSFrameSequenceCopyFrame(seq,i,pixels,&error);
                     if(!cg){if(!error)error=entryError(@"Entry sequence frame unavailable");break;}
                     size_t bytes=CGImageGetBytesPerRow(cg)*CGImageGetHeight(cg);
                     if(bytes<=remaining && bytes){remaining-=bytes;img=[UIImage imageWithCGImage:cg];}
@@ -503,22 +635,30 @@ PMEntryTimelineBitmap *decodeStill(NSString *path, unsigned edge, size_t &remain
                 }
                 [frames addObject:img];
             }}
+            if(std::isfinite(marker)){base=[unique copy];basePixels=pixels;}
         }
         dispatch_async(dispatch_get_main_queue(),^{
+            if(token.cancelled)return;
             if(error || !frames.count){completion(nil,error ?: entryError(@"Invalid entry sequence"));return;}
-            completion([[self alloc] initWithFrames:frames delay:delay],nil);
+            PMNativeOSEntryTimeline *timeline=[[self alloc] initWithFrames:frames delay:delay sequence:seq first:(slots?first:frames.firstObject) slots:slots base:base];
+            if(base)[timeline fillRemaining:seq pixels:basePixels budget:remaining];
+            completion(timeline,nil); // no wait for the tail
         });
     }});
 }
 + (void)prepareWithProgram:(PMNativeOSProgram *)program completion:(PMNativeOSEntryTimelineCompletion)completion {
+    [self prepareWithProgram:program token:[NSProgress discreteProgressWithTotalUnitCount:1] completion:completion];
+}
++ (void)prepareWithProgram:(PMNativeOSProgram *)program token:(NSProgress *)token completion:(PMNativeOSEntryTimelineCompletion)completion {
     if (!completion) return;
     // Snapshot immutable program data and screen metrics on main; even failure
     // returns asynchronously. No image is read or decoded in this block.
     dispatch_async(dispatch_get_main_queue(), ^{
+        if(token.cancelled)return;
         const PMOSPage *page = program.page;
         if (program.transitionError.length) { completion(nil, entryError(program.transitionError)); return; }
         if(page && page->entryTransition.sequence[0] && program.entrySequencePath){
-            [self prepareSequence:program.entrySequencePath duration:page->entryTransition.duration completion:completion];return;
+            [self prepareSequence:program.entrySequencePath duration:page->entryTransition.duration token:token completion:completion];return;
         }
         if (!page || page->entryTransition.kind != PMOSEntryTransitionTimeline ||
             page->entryTransition.screen < 0 || page->entryTransition.screen >= page->screens ||
@@ -564,6 +704,7 @@ PMEntryTimelineBitmap *decodeStill(NSString *path, unsigned edge, size_t &remain
                 size_t remaining = pmentrytimeline::decodedBudget;
                 for (NSString *path in uniquePaths) {
                     @autoreleasepool {
+                        if(token.cancelled)return;
                         PMEntryTimelineBitmap *bitmap = decodeStill(path, plan->edge, remaining, &error);
                         if (!bitmap) {
                             if (!error) error = entryError(@"Entry image preparation failed");
@@ -574,10 +715,11 @@ PMEntryTimelineBitmap *decodeStill(NSString *path, unsigned edge, size_t &remain
                 }
                 if (error) {
                     [bitmaps removeAllObjects];
-                    dispatch_async(dispatch_get_main_queue(), ^{ completion(nil, error); });
+                    dispatch_async(dispatch_get_main_queue(), ^{ if(!token.cancelled)completion(nil, error); });
                     return;
                 }
                 dispatch_async(dispatch_get_main_queue(), ^{
+                    if(token.cancelled)return;
                     NSMutableDictionary<NSString *, UIImage *> *images = [NSMutableDictionary new];
                     for (NSString *path in bitmaps) {
                         UIImage *image = [UIImage imageWithCGImage:bitmaps[path].image scale:1 orientation:UIImageOrientationUp];

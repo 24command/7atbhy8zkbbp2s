@@ -967,6 +967,7 @@ void onOSController(P self, P mi) {
 // IL2CPP passes UnityEngine.SceneManagement.Scene by value (one int32 field).
 struct SceneValue { int32_t handle; };
 void onOSSceneLoaded(SceneValue scene, int32_t mode, P mi) {
+ if(mode==0)pmnativecoordinator::chapterExitSingle(R(),scene.handle);
  if(mode==0)pmnativecoordinator::chapterSingle(R(),scene.handle);
  pmnativeblackplay::sceneLoaded(R(),scene.handle,mode);
  if (os::sceneLoaded(R(), scene.handle, mode)) return;

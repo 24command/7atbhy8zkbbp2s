@@ -49,4 +49,5 @@ void PMDoorRecordCourseOutcome(NSString *chapter, NSString *door, int launchedTi
 // No-op abandon after Finish preserves its unacked preview return event.
 void PMDoorAbandon(void);
 void PMDoorCancelPending(void);
+uint64_t PMDoorSubmissionRevision(void); // includes submitted, not yet persisted writes
 void PMDoorProgressBarrier(void);

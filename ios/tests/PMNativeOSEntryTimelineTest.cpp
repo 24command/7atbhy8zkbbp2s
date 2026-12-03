@@ -128,6 +128,23 @@ static void boundedDecodeAccounting() {
     assert(timeline::sequenceFrame(-1,1./60,144)==0 && timeline::sequenceFrame(0,1./60,144)==0);
     assert(timeline::sequenceFrame(1,1./60,144)==60 && timeline::sequenceFrame(1.8,1./60,144)==108);
     assert(timeline::sequenceFrame(2.4,1./60,144)==143 && timeline::sequenceFrame(600,1./60,144)==143);
+    // Real CS01_refpace manifest: 144 time slots, only 54 distinct 960x540 PNGs.
+    std::vector<int> sequence(144,1);sequence[0]=0;sequence[143]=2;
+    auto ends=timeline::sequenceRunEnds(sequence.size(),[&](size_t a,size_t b){return sequence[a]==sequence[b];});
+    assert(ends[0]==1 && ends[1]==143 && ends[75]==143 && ends[143]==144);
+    auto cold=timeline::entrySeeds(144,1./60,1.,[](size_t,size_t b){return b<2;});
+    assert((cold==std::vector<size_t>{0,2,60,143}));
+    assert(timeline::entrySeeds(1,.5,.5,[](size_t,size_t){return true;}).size()==1);
+    unsigned fallback=timeline::sequenceEdge(960,540,54);
+    assert(fallback>500 && fallback<960 && timeline::sequenceEdge(540,960,54)>500);
+    assert(timeline::sequenceEdge(960,540,1)==960);
+    assert(timeline::sequenceEdge(960,540,54,8)<fallback);
+    assert(!timeline::sequenceEdge(2049,1,1) && !timeline::sequenceEdge(1,1,4097));
+    for(size_t count: {1u,16u,54u,2048u,4096u}){
+        auto edge=timeline::sequenceEdge(960,540,count);size_t row,bytes;
+        assert(timeline::imageBytes(edge,(540*edge+959)/960,timeline::decodedBudget/count,row,bytes));
+        assert(edge==960 || !timeline::imageBytes(edge+1,(540*(edge+1)+959)/960,timeline::decodedBudget/count,row,bytes));
+    }
     assert(timeline::decodeEdge(4096, 0) == 0);
     assert(timeline::decodeEdge(4096, PMOSMaxNodes + 1) == 0);
     assert(timeline::decodeEdge(4096, 1) == 2048);

@@ -44,6 +44,13 @@ typedef void (^PMNativeOSClickCompletion)(BOOL success, const PMOSAction *action
 // Each load owns an independent VM and chapter progress context. Both methods complete
 // asynchronously on the main queue. Click indices are zero-based and execute in FIFO order.
 + (void)loadChapter:(NSString *)chapter completion:(PMNativeOSLoadCompletion)completion;
+// Read-only declaration on real progress. Nil if initialization needs a write
+// or stock movie extraction. Single-use VM, never a cross-visit cache.
++ (void)prewarmMenuChapter:(NSString *)chapter token:(NSProgress *)token completion:(PMNativeOSLoadCompletion)completion;
+- (BOOL)menuSnapshotCurrent;
+// Menu preflight only. Checkpoints stop further worker preparation; cancellation
+// suppresses delivery. A successfully delivered program is independent of token.
++ (void)loadChapter:(NSString *)chapter token:(nullable NSProgress *)token completion:(PMNativeOSLoadCompletion)completion;
 - (NSDictionary<NSString *,NSString *> *)unlockFieldsForSong:(NSInteger)song;
 - (void)markUnlockSeen:(NSInteger)index completion:(void (^)(BOOL))completion;
 // Only after the matching gameplay return has actually revealed the map.

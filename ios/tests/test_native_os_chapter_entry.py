@@ -13,6 +13,25 @@ CUT = (SRC / 'PMNativeOSManualTransition.inc').read_text('utf8')
 
 
 class MenuEntry(unittest.TestCase):
+    def test_media_hint_is_not_a_visit_or_a_second_decode(self):
+        warm=(SRC/'PMNativeOSMenuWarm.inc').read_text('utf8')
+        shield=definition(warm,'static bool showMenuWait(')
+        self.assertLess(shield.index('[window addSubview:shield]'),shield.index('gameView.userInteractionEnabled=NO'))
+        self.assertIn('disabledGameView.userInteractionEnabled=YES',definition(warm,'static void hideMenuWait('))
+        probe=definition(warm,'static void warmCard(')
+        self.assertIn('prewarmMenuChapter:key token:token',probe)
+        for term in ('loadChapter:', 'stageFromMenu(', 'commitValues:'):
+            self.assertNotIn(term,probe)
+        consume=definition(warm,'static void prepareMenuTimeline(')
+        for term in ('p==mediaProgram', 'warmRevision==revision',
+                     'finish(ready,nil)', 'warmWaiter=[finish copy]', 'discardEntryWork()'):
+            self.assertIn(term,consume)
+        self.assertIn('if(token!=entryWork || token.cancelled)return;',probe)
+        clear=definition(warm,'static void discardEntryWork(')
+        for term in ('[entryWork cancel]', 'warmTimeline=nil','warmWaiter=nil'):
+            self.assertIn(term,clear)
+        self.assertIn('endMenuVisit();clearMenuTap()',definition(MENU,'static void closeMenu('))
+
     def test_actual_itinerary_is_single_use(self):
         # Run the production hop matcher. Loading is expected only for stock;
         # another scene cannot donate provenance to a later gameplay return.
@@ -63,6 +82,7 @@ int main(){NSString key=1,wrong=2;PMNativeOSProgram p{&key};bool auth=false;
         self.assertIn('menu.stock=[stock copy]',body)
         self.assertIn('gchandle_new(button,true)',body)
         self.assertNotIn('hasChapterScript',key)
+        self.assertEqual(COORD.count('return menuBlocksInput(r) || dispatch('),2)
         self.assertIn('if(loadClaimed)return;',MENU)
         self.assertNotIn('event',definition(hook,'void onPointerClick(').split('chapterPointer(R(),self,event,^{',1)[1].split('}',1)[0])
         start=definition(MENU,'static void startMenuMedia(')
@@ -88,16 +108,25 @@ int main(){NSString key=1,wrong=2;PMNativeOSProgram p{&key};bool auth=false;
     def test_deferred_press_callbacks_and_reentry(self):
         # Drive the real ownership / replay branches with a fake GC and queues.
         # Only translate ObjC messages, block syntax and the queue primitives.
+        warm=(SRC/'PMNativeOSMenuWarm.inc').read_text('utf8')
+        promote=definition(warm,'static void acquireMenuProgram(')
+        media=definition(warm,'static void prepareMenuTimeline(')
+        for old,new in (('PMNativeOSLoadCompletion','Fn'),('^(PMNativeOSProgram *p,NSError *)','[=](PMNativeOSProgram *p,NSError *)'),
+                        ('[p.chapter isEqual:key]','(p->chapter==key)'),('p.menuSnapshotCurrent','p->fresh'),
+                        ('[key isEqual:warmKey]','(key==warmKey)'),('[deliver copy]','deliver'),
+                        ('[PMNativeOSProgram loadChapter:key token:beginMenuLoad() completion:finish]','load(finish)')):
+            promote=promote.replace(old,new)
+        media=media.replace('PMNativeOSEntryTimelineCompletion','Show').replace('[finish copy]','finish').replace('[NSProgress discreteProgressWithTotalUnitCount:1]','1')
         body = '\n'.join(definition(MENU, sig) for sig in (
             'static void clearMenuTap(', 'static P tapButton(',
-            'static void replayMenuStock(', 'static bool prepareMenuPress('))
+            'static void replayMenuStock(', 'static bool menuBlocksInput(', 'static bool prepareMenuPress('))
         for old,new in (
             ('void (^stock)(void)','Stock stock'), ('void (^invoke)(void)','Stock invoke'),
             ('^(PMNativeOSProgram *p,NSError *error)','[=](PMNativeOSProgram *p,NSError *error)'),
             ('^{','[=]{'),
             ('error.localizedDescription.UTF8String?:', ''), ('p.transitionError.UTF8String?:', ''),
-            ('dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),','timer('),
-            ('[PMNativeOSProgram loadChapter:key completion:finish]', 'load(finish)'),
+            ('armMenuDeadline(8,','timer('),
+            ('!plan.menuSnapshotCurrent','!plan'),
             ('[stock copy]', 'stock'), ('[key isEqual:menu.key]', '(key && key==menu.key)'),
             ('[p.chapter isEqual:key]', '(p && p->chapter==key)'),
             ('[menuKey(r,button) isEqual:menu.key]', '(menuKey(r,button)==menu.key)'),
@@ -115,34 +144,55 @@ int main(){NSString key=1,wrong=2;PMNativeOSProgram p{&key};bool auth=false;
 #define nil nullptr
 using Stock=std::function<void()>;using P=void*;using NSString=int;using NSError=int;using NSUInteger=unsigned;
 NSString a,b,*current=&a;int play,other,owner;bool leaving=false,script=true,authoredPlaying=false,failLoad=false,failCheck=false;
-struct PMNativeOSProgram{NSString *chapter;} plan{&a}; PMNativeOSProgram *menuMediaPlan=nullptr;
+struct PMNativeOSProgram{NSString *chapter;bool fresh=true;} plan{&a}; PMNativeOSProgram *menuMediaPlan=nullptr;
 struct Runtime{int roots=0;void gchandle_free(unsigned h){assert(h==2 && roots--==1);}
  unsigned gchandle_new(P p,bool pinned){assert(p==&play && pinned && roots++==0);return 2;}
  P gchandle_get_target(unsigned h){return h==1?&owner:h==2?&play:nullptr;}
  bool alive(P p){return p!=nullptr;} template<class T>T get(P,const char*){return leaving;}} r;
 using Fn=std::function<void(PMNativeOSProgram*,NSError*)>;std::vector<Fn> loads;std::vector<Stock> timers;
 void timer(Stock fn){timers.push_back(fn);} void load(Fn fn){if(failLoad)throw 1;loads.push_back(fn);}
+bool waitShield=false,window=true;bool showMenuWait(){if(!window)return false;waitShield=true;return true;}
+void hideMenuWait(){waitShield=false;}void cancelMenuLoad(){}void cancelMenuDeadline(){}void discardEntryWork(){}
 int activeCutScene(Runtime&){return 6;} NSString *menuKey(Runtime&,P p,bool=false){return !leaving&&p==&play?current:nullptr;}
-bool PMUnlockMediaBusy(){return false;}bool hasAuthoredCut(PMNativeOSProgram*){if(failCheck)throw 1;return false;}
-bool wantsOSHome(PMNativeOSProgram*,NSString*){return false;}int menuDestination(PMNativeOSProgram*){return 0;}
-namespace scene{bool canStageChapterSelector(Runtime&,int){return false;}}
-std::vector<std::string> events;void menuTrace(uint64_t,NSString*,const char*s){events.emplace_back(s);} void stopMenuMedia(){menuMediaPlan=nil;}void startMenuMedia(Runtime*,uint64_t,NSString*,PMNativeOSProgram*,NSUInteger){assert(false);}
+bool authored=false,home=false,stage=false;
+bool PMUnlockMediaBusy(){return false;}bool hasAuthoredCut(PMNativeOSProgram*){if(failCheck)throw 1;return authored;}
+bool wantsOSHome(PMNativeOSProgram*,NSString*){return home;}int menuDestination(PMNativeOSProgram*){return 0;}
+namespace scene{bool canStageChapterSelector(Runtime&,int){return stage;}}
+std::vector<std::string> events;void menuTrace(uint64_t,NSString*,const char*s){events.emplace_back(s);} void stopMenuMedia(){menuMediaPlan=nil;}
+using Show=std::function<void(int*,NSError*)>;Fn programWaiter;Show warmWaiter;
+NSString *warmKey;NSUInteger warmRevision;PMNativeOSProgram *warmProgram,*mediaProgram;
+int picture,*warmTimeline,entryWork,shown=0,decodes=0;bool programPending;
+void prepareEntryPictures(PMNativeOSProgram*,int,Show){++decodes;}
 struct{struct{NSUInteger revision=1;}shared;}PMContentStore;
 template<class F>bool cutChecked(F f){try{f();return true;}catch(...){return false;}}
+''' + promote + media + r'''
+void startMenuMedia(Runtime*,uint64_t,NSString*,PMNativeOSProgram *p,NSUInteger rev){
+ prepareMenuTimeline(p,rev,[](int *t,NSError*){assert(t==&picture);++shown;});
+}
 ''' + menu + body + r'''
 int main(){menu.runtime=&r;menu.owner=1;menu.handle=6;int called=0;
  Stock hit=[&]{++called;};auto tap=[&](Stock fn){return prepareMenuPress(r,&play,fn);};
  assert(tap(hit)&&tap(hit)&&loads.size()==1); ++PMContentStore.shared.revision;script=false;
  loads[0](&plan,nil);timers[0]();assert(std::count(events.begin(),events.end(),"preflight: content revision changed")==1);
  assert(std::count(events.begin(),events.end(),"dispatching original button listener")==1);assert(called==1 && !r.roots && !trip.plan);assert(!tap(hit));
- script=true;assert(tap(hit));current=&b;assert(tap(hit));loads[1](&plan,nil);assert(called==1&&r.roots==1);
+ script=true;assert(tap(hit));current=&b;assert(tap(hit));assert(loads.size()==2);loads[1](&plan,nil);assert(called==1&&!r.roots&&!waitShield);
+ assert(tap(hit));
  timers[2]();loads[2](&plan,nil);assert(called==2&&!r.roots);
- current=&a;assert(tap(hit));assert(!prepareMenuPress(r,&other,hit));loads[3](&plan,nil);assert(called==2&&!r.roots);
- assert(tap(hit));current=nil;loads[4](&plan,nil);assert(called==2&&!r.roots);current=&a;
+ current=&a;assert(tap(hit));assert(prepareMenuPress(r,&other,hit));loads[3](&plan,nil);assert(called==3&&!r.roots&&!waitShield);
+ assert(tap(hit));current=nil;loads[4](&plan,nil);assert(called==3&&!r.roots);current=&a;
  failCheck=true;assert(tap([&]{++called;assert(tap(hit));leaving=true;}));loads[5](&plan,nil);
- assert(tap(hit)&&!prepareMenuPress(r,&other,hit));timers[5]();assert(loads.size()==6&&called==3&&r.roots==1);
- leaving=false;failLoad=true;assert(tap(hit));assert(called==4&&!r.roots);timers.back()();assert(called==4);
- failLoad=false;assert(tap(hit));clearMenuTap();loads.back()(&plan,nil);timers.back()();assert(called==4&&!r.roots);
+ assert(tap(hit)&&!prepareMenuPress(r,&other,hit));timers[5]();assert(loads.size()==6&&called==4&&r.roots==1);
+ leaving=false;failLoad=true;assert(tap(hit));assert(called==5&&!r.roots&&!waitShield);timers.back()();assert(called==5);
+ failLoad=false;assert(tap(hit));clearMenuTap();loads.back()(&plan,nil);timers.back()();assert(called==5&&!r.roots&&!waitShield);
+ window=false;assert(!tap(hit)&&!waitShield&&!r.roots);
+ window=true;failCheck=false;authored=home=stage=true;current=warmKey=&a;warmRevision=PMContentStore.shared.revision;
+ auto seed=[&]{mediaProgram=warmProgram=&plan;warmTimeline=&picture;plan.fresh=true;};auto previous=loads.size();
+ seed();assert(tap(hit) && shown==1 && !decodes && loads.size()==previous && !warmProgram && !warmTimeline);
+ clearMenuTap();seed();home=false;assert(tap(hit) && called==6 && shown==1 && loads.size()==previous);
+ home=true;seed();stage=false;assert(tap(hit) && called==7 && shown==1 && loads.size()==previous);
+ stage=true;seed();plan.fresh=false;assert(tap(hit) && shown==1 && loads.size()==previous+1);clearMenuTap();
+ seed();programPending=true;assert(tap(hit) && shown==1 && loads.size()==previous+1 && programWaiter);
+ programPending=false;programWaiter(&plan,nil);assert(shown==2 && !decodes);clearMenuTap();
 }
 '''
         with tempfile.TemporaryDirectory() as d:
@@ -152,7 +202,7 @@ int main(){menu.runtime=&r;menu.owner=1;menu.handle=6;int called=0;
         # Exercise the production hold/completion handlers; the fake presenter
         # retains callbacks for this fixture's lifetime, not past its stack.
         start=definition(MENU,'static void startMenuMedia(')
-        handlers=start[start.index('__block bool loadClaimed'):start.index('            if(!shown)')]
+        handlers=start[start.index('__block bool loadClaimed'):start.index('            if(shown &&')]
         handlers=handlers.replace('__block ','').replace('auto ended=^{','auto ended=[&]{').replace(
             'BOOL shown=PMPresentTransitionMedia(video,timeline.view,cfg.duration,marker,sample,','present(').replace(
             '^(void (^resume)(BOOL)){','[&](Resume resume){').replace('^(BOOL){','[&](bool){').replace(

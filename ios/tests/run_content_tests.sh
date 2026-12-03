@@ -54,6 +54,9 @@ face_suite="org.phimod.test.face.$(basename "$OUT")"
   ./chaptervm
   clang -std=c99 -O2 -UNDEBUG "$ROOT/tests/PMChapterEntryTransitionTest.c" ./*.o -o chaptervm
   ./chaptervm
+  clang -std=c99 -O2 -UNDEBUG "$ROOT/tests/PMChapterExitOptInTest.c" ./*.o -o chapterexit
+  ./chapterexit
+  python3 "$ROOT/tests/test_native_os_chapter_exit.py"
   python3 "$ROOT/tests/test_native_os_c9_route.py"
   clang++ -std=c++17 -O2 "$ROOT/tests/PMNativeOSMapTest.cpp" ./*.o -o nativemap
   ./nativemap

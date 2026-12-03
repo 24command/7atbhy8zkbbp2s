@@ -5,6 +5,8 @@ extern "C" {
 // Paths must be inside NSHomeDirectory(), with no symlinks below that trusted container.
 // Call only on a decoder queue. This validates metadata/files, never preloads frames.
 NSObject *PMOSFrameSequenceOpen(NSString *path, NSError **error);
+// Cooperative cancellation while validating a chapter-entry manifest.
+NSObject *PMOSFrameSequenceOpenForEntry(NSString *path, NSProgress *token, NSError **error);
 NSUInteger PMOSFrameSequenceCount(NSObject *sequence);
 NSArray<NSString *> *PMOSFrameSequenceNames(NSObject *sequence); // immutable, validated; identical names share a frame
 double PMOSFrameSequenceDelay(NSObject *sequence);

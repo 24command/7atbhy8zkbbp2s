@@ -81,6 +81,9 @@ static int declareEntryTransition(lua_State *L) {
                 return luaL_error(L, "entryTransition screen must be valid UTF-8");
         } else if (!strcmp(field, "duration")) {
             value.duration = entrySeconds(L, field); value.hasDuration = 1;
+        } else if (!strcmp(field, "exitToChapter")) {
+            if (!lua_isboolean(L, -1)) return luaL_error(L,"entryTransition exitToChapter must be boolean");
+            value.exitToChapter = lua_toboolean(L, -1);
         } else if (!strcmp(field, "at")) {
             value.at = entrySeconds(L, field); value.hasAt = 1;
         } else return luaL_error(L, "unknown entryTransition field: %s", field);
@@ -112,6 +115,8 @@ static int declareEntryTransition(lua_State *L) {
     if (!needsAt && value.hasAt) return luaL_error(L, "entryTransition at conflicts with this load mode");
     if (value.hasAt && value.hasDuration && value.at > value.duration)
         return luaL_error(L, "entryTransition at exceeds duration");
+    if (value.exitToChapter && !value.sequence[0])
+        return luaL_error(L,"entryTransition exitToChapter requires a PMA sequence");
     page->entryTransition = value;
     return 0;
 }

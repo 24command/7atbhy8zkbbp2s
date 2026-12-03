@@ -7,6 +7,7 @@ void chapterMenu(pmbridge::Runtime&, void *visibleMenuOrNull);
 bool chapterPlay(pmbridge::Runtime&, void *button, void (^originalPress)(void));
 bool chapterPointer(pmbridge::Runtime&,void *button,void *event,void (^originalPress)(void));
 void chapterSingle(pmbridge::Runtime&, int incomingHandle);
+void chapterExitSingle(pmbridge::Runtime&, int incomingHandle);
 void chapterReady(pmbridge::Runtime&, void *chapterSelector, bool automaticallyRouted);
 // Observe only an owned visible list, before accepted NormalStart detaches it.
 void normalStart(pmbridge::Runtime&, void *selector);

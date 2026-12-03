@@ -26,6 +26,8 @@
 // Keep this context alive with the VM, including speculative worker loads.
 @interface PMOSProgramProgress : NSObject
 @property(nonatomic,strong) PMOSAuthorProgress *store;
+@property(nonatomic,strong) NSProgress *declarationToken;
+@property(nonatomic,copy) NSDictionary *readOnlySnapshot;
 @property(nonatomic,copy) NSDictionary<NSString *,NSNumber *> *preview;
 @end
 @implementation PMOSProgramProgress
@@ -34,10 +36,12 @@ static int readStoryFlag(void *context, const char *key, int *value) {
     PMOSProgramProgress *progress = (__bridge PMOSProgramProgress *)context;
     NSString *name=[NSString stringWithUTF8String:key];
     if([name hasPrefix:@"test:"]){*value=[progress.preview[name] intValue];return 1;}
+    if(progress.readOnlySnapshot){*value=[progress.readOnlySnapshot[name] intValue];return 1;}
     return [progress.store readKey:name value:value];
 }
 static int commitStoryFlags(void *context, const PMOSProgressChange *changes, size_t count) {
     PMOSProgramProgress *progress = (__bridge PMOSProgramProgress *)context;
+    if(progress.readOnlySnapshot || progress.declarationToken.cancelled)return 0;
     NSMutableDictionary *values = [NSMutableDictionary dictionaryWithCapacity:count];
     for (size_t i = 0; i < count; ++i) {
         NSString *key=[NSString stringWithUTF8String:changes[i].key];
@@ -55,13 +59,17 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
 
 // Lua declarations may read or commit author progress, which requires a background queue.
 @interface PMNativeOSProgram ()
-- (nullable instancetype)initWithChapter:(NSString *)chapter error:(NSError **)error;
+- (nullable instancetype)initWithChapter:(NSString *)chapter token:(NSProgress *)token speculative:(BOOL)speculative error:(NSError **)error;
++ (void)buildChapter:(NSString *)chapter token:(NSProgress *)token speculative:(BOOL)speculative completion:(PMNativeOSLoadCompletion)completion;
 @end
 
 @implementation PMNativeOSProgram {
     PMOSAuthorProgress *_progress;
     PMOSProgramProgress *_progressContext;
-    NSDictionary *_previewOutcome;
+    NSDictionary *_previewOutcome,*_menuOfficial,*_menuValues;
+    NSString *_menuRoot;
+    NSUInteger _menuRevision;
+    uint64_t _menuDoorRevision,_menuProgressRevision;
     PMOSSession *_session;
     std::unique_ptr<const PMOSPage> _plan;
     BOOL _entrySceneFinished;
@@ -70,13 +78,23 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
 }
 
 + (void)loadChapter:(NSString *)chapter completion:(PMNativeOSLoadCompletion)completion {
+    [self loadChapter:chapter token:nil completion:completion];
+}
++ (void)loadChapter:(NSString *)chapter token:(NSProgress *)token completion:(PMNativeOSLoadCompletion)completion {
+    [self buildChapter:chapter token:token speculative:NO completion:completion];
+}
++ (void)prewarmMenuChapter:(NSString *)chapter token:(NSProgress *)token completion:(PMNativeOSLoadCompletion)completion {
+    [self buildChapter:chapter token:token speculative:YES completion:completion];
+}
++ (void)buildChapter:(NSString *)chapter token:(NSProgress *)token speculative:(BOOL)speculative completion:(PMNativeOSLoadCompletion)completion {
     NSString *identifier = [chapter copy];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       @autoreleasepool {
+          if(token.cancelled)return;
           NSError *error = nil;
           PMNativeOSProgram *program = nil;
           @try {
-              try { program = [[self alloc] initWithChapter:identifier error:&error]; }
+              try { program = [[self alloc] initWithChapter:identifier token:token speculative:speculative error:&error]; }
               catch (const std::exception &exception) {
                   error=[NSError errorWithDomain:@"PhiMod.ChapterOS" code:1 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithUTF8String:exception.what()] ?: @"章节 OS 资源准备失败"}];
               }
@@ -84,13 +102,13 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
               error=[NSError errorWithDomain:@"PhiMod.ChapterOS" code:1 userInfo:@{NSLocalizedDescriptionKey:exception.reason ?: @"章节 OS 资源准备失败"}];
           }
           dispatch_async(dispatch_get_main_queue(), ^{
-            completion(program, error);
+            if(!token.cancelled)completion(program, error);
           });
       }
     });
 }
 
-- (instancetype)initWithChapter:(NSString *)chapter error:(NSError **)error {
+- (instancetype)initWithChapter:(NSString *)chapter token:(NSProgress *)token speculative:(BOOL)speculative error:(NSError **)error {
     if (!(self = [super init]))
         return nil;
     auto fail = [&](NSString *message) -> PMNativeOSProgram * {
@@ -104,7 +122,13 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
     PMContentStore *store = PMContentStore.shared;
     if (!chapter.length || ![store hasChapterScript:chapter])
         return fail(@"Chapter script unavailable");
+    if(speculative){
+        _menuRoot=[store.root copy];_menuRevision=store.revision;
+        _menuOfficial=pmcontent::cachedOfficialSnapshot();
+        _menuDoorRevision=PMDoorSubmissionRevision(); // BEFORE flushing previously submitted work
+    }
     PMDoorProgressBarrier();
+    if(token.cancelled)return nil;
     NSString *file = [[store asset:chapter] stringByAppendingPathComponent:PMChapterScriptName];
     NSData *source = PMChapterScriptData([NSURL fileURLWithPath:file], error);
     if (!source)
@@ -118,12 +142,24 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
     auto plan = std::make_unique<PMOSPage>();
     _previewOutcome=PMDoorPreviewOutcomeSnapshot(chapter);
     _progressContext=[PMOSProgramProgress new];_progressContext.store=_progress;
+    if(speculative){
+        _menuProgressRevision=PMOSChapterProgressRevision(chapter);
+        _menuValues=[_progress snapshotValues];_progressContext.readOnlySnapshot=_menuValues;
+        if(!_progressContext.readOnlySnapshot)return nil;
+    }
     if(_previewOutcome){NSString *door=_previewOutcome[@"door"];
         _progressContext.preview=@{[NSString stringWithFormat:@"test:%@:done",door]:@1,
                                    [NSString stringWithFormat:@"test:%@:clear",door]:_previewOutcome[@"clear"]};}
     PMOSProgress callbacks = {(__bridge void *)_progressContext, readStoryFlag, commitStoryFlags};
+    if(token.cancelled)return nil;
+    _progressContext.declarationToken=token;
     _session = PMOSStartWithProgress((const char *)source.bytes, source.length, (int)order.count, plan.get(),
                                      callbacks);
+    _progressContext.declarationToken=nil;
+    // Only a VM whose startup transaction committed NO changes survives.
+    // Subsequent user-triggered events use live progress, not the snapshot.
+    _progressContext.readOnlySnapshot=nil;
+    if(token.cancelled)return nil;
     if (!_session)
         return fail([NSString stringWithUTF8String:plan->error] ?: @"Invalid chapter script");
     NSMutableArray<NSString *> *screens = [NSMutableArray arrayWithCapacity:plan->screens];
@@ -168,12 +204,13 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
         }
         NSError *audioError=nil;
         _audio=[[PMNativeOSAudio alloc]initWithCues:cues chapterDir:chapterDir error:&audioError];
-        if(audioError)PMDiagnosticsWrite([NSString stringWithFormat:@"Chapter OS audio unavailable: %@",audioError.localizedDescription].UTF8String);
-        for(NSError *warning in _audio.diagnostics)
+        if(!speculative && audioError)PMDiagnosticsWrite([NSString stringWithFormat:@"Chapter OS audio unavailable: %@",audioError.localizedDescription].UTF8String);
+        if(!speculative)for(NSError *warning in _audio.diagnostics)
             PMDiagnosticsWrite([NSString stringWithFormat:@"Chapter OS audio cue unavailable: %@",warning.localizedDescription].UTF8String);
     }
 
     for (int i=0; i<plan->songInterruptionCount; ++i) {
+        if(token.cancelled)return nil;
         const auto &spec=plan->songInterruptions[i];
         NSString *sid=order[spec.song-1];
         NSString *difficulty=spec.difficulty[0] ? [NSString stringWithUTF8String:spec.difficulty] : nil;
@@ -191,7 +228,7 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
         bySong[sid]=PMOSBindInterruption(bySong[sid],difficulty,songs[sid][@"level"],^id(NSError **preparationError){
             return PMPrepareSongInterruption(config,chapterDir,preparationError);
         });
-        if(bySong[sid][@"interruptionError"])
+        if(!speculative && bySong[sid][@"interruptionError"])
             PMDiagnosticsWrite([[NSString stringWithFormat:@"Chapter OS song %@: %@",sid,bySong[sid][@"interruptionError"]] UTF8String]);
     }
     for(int i=0;i<plan->songPresentationCount;++i){
@@ -203,7 +240,7 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
         else {NSError *error=nil;NSDictionary *config=PMOSSongPresentationConfig(spec,chapterDir,&error);
             if(config)row[@"presentation"]=config;else failure=error.localizedDescription?:@"曲目显示配置资源无效";}
         if(failure){[row removeObjectForKey:@"presentation"];row[@"presentationError"]=failure;
-            PMDiagnosticsWrite([NSString stringWithFormat:@"Chapter OS song %@ presentation: %@",sid,failure].UTF8String);}
+            if(!speculative)PMDiagnosticsWrite([NSString stringWithFormat:@"Chapter OS song %@ presentation: %@",sid,failure].UTF8String);}
         bySong[sid]=[row copy];
     }
     NSMutableArray *cards = [NSMutableArray array];
@@ -238,6 +275,7 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
     }
     NSMutableArray *challengeRows = [NSMutableArray arrayWithCapacity:plan->challengeCount];
     for (int i = 0; i < plan->challengeCount; i++) {
+        if(token.cancelled)return nil;
         const PMOSChallenge &challenge = plan->challenges[i];
         if (challenge.songSuppressed) {
             [challengeRows addObject:@{}]; // Keep the one-based challenge binding stable.
@@ -314,10 +352,12 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
             row[@"timedHP"]=@{@"at":@(challenge.phaseAt),@"hp":@(t.hp),@"windows":@"course",
                               @"delta":@[@(t.perfect),@(t.good),@(t.bad),@(t.miss)]};
         }
+        if(challenge.introOnReplay) row[@"introOnReplay"]=@YES;
         row[@"showDetail"] = @(challenge.showDetail != 0);
         NSMutableArray *intro = [NSMutableArray array];
         for (int j = 0; j < challenge.introCount; j++) {
             NSString *name = [NSString stringWithUTF8String:challenge.intro[j]];
+            if(speculative && [name hasPrefix:@"@stock/"])return nil; // resolver can write a movie
             NSString *path =
                 [name hasPrefix:@"@stock/"] ? PMResolveStockIntro(name) : PMOSArtPath(chapterDir, name);
             if (!path || ![[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil][NSFileType]
@@ -382,7 +422,7 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
     auto transitionFailure = [&](NSString *message) {
         if (_transitionError) return;
         _transitionError = [message copy];
-        PMDiagnosticsWrite([NSString stringWithFormat:@"Chapter OS: entry transition unavailable (%@); using native covered entry", message].UTF8String);
+        if(!speculative)PMDiagnosticsWrite([NSString stringWithFormat:@"Chapter OS: entry transition unavailable (%@); using native covered entry", message].UTF8String);
     };
     const PMOSEntryTransition &entry = plan->entryTransition;
     if (entry.sequence[0]) {
@@ -409,6 +449,7 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
     }
     NSMutableArray *nodes = [NSMutableArray new];
     for (int i = 0; i < plan->nodes; i++) {
+        if(token.cancelled)return nil;
         const PMOSNode &n = plan->elements[i];
         BOOL transitionNode = entry.kind == PMOSEntryTransitionTimeline && n.screen == entry.screen;
         if (n.songSuppressed) {
@@ -467,7 +508,7 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
     }
 
     // Authored indexes can refer to official songs moved into this chapter, too.
-    NSDictionary *retail = PMOfficialSongMap(pmcontent::cachedOfficialSnapshot());
+    NSDictionary *retail = PMOfficialSongMap(speculative?_menuOfficial:pmcontent::cachedOfficialSnapshot());
     NSMutableArray *fields=[NSMutableArray arrayWithCapacity:order.count];
     for(NSString *sid in order){
         NSDictionary *chart=songs[sid], *stock=retail[sid];
@@ -513,9 +554,17 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
     _nativeChapter = nativeChapterFlag(*plan, 0);
     _selectedLifeTier = plan->selectedLifeTier;
     _plan = std::move(plan);
+    if(speculative && ![self menuSnapshotCurrent])return nil;
     return self;
 }
 
+- (BOOL)menuSnapshotCurrent {
+    if(!_menuRoot)return YES; // normal post-tap load
+    PMContentStore *store=PMContentStore.shared;
+    return [store.root isEqual:_menuRoot] && store.revision==_menuRevision &&
+        PMDoorSubmissionRevision()==_menuDoorRevision && PMOSChapterProgressRevision(_chapter)==_menuProgressRevision &&
+        PMDoorPreviewOutcomeSnapshot(_chapter)==_previewOutcome && pmcontent::cachedOfficialSnapshot()==_menuOfficial;
+}
 - (const PMOSPage *)page {
     return _plan.get();
 }

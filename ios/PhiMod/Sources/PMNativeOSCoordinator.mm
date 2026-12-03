@@ -2,6 +2,8 @@
 #include "PMContentRuntime.hpp"
 #include "PMSceneUI.hpp"
 #include <deque>
+#include "PMNativeOSChapterExit.hpp"
+#import "PMOSAuthorProgress.h"
 #import <QuartzCore/QuartzCore.h>
 #include "PMIL2CPP.hpp"
 #include "PMNativeOSScene.hpp"
@@ -183,7 +185,7 @@ void openPanel(Runtime &r,NSDictionary *card){
 bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice);
 void showDetail(Runtime &r, NSDictionary *card) {
     if (!card || mode != Mode::map || [card[@"lockedChallenge"] boolValue]) return;
-    if (!card[@"challengeID"] || [card[@"replaySongs"] count]) { openPanel(r,card); return; }
+    if (!card[@"challengeID"] || ([card[@"replaySongs"] count] && ![card[@"introOnReplay"] boolValue])) { openPanel(r,card); return; }
     uint64_t token = visit;
     auto afterIntro = ^(BOOL completed) {
         if (visit != token || mode != Mode::map) return;
@@ -564,6 +566,7 @@ bool wantsOSHome(PMNativeOSProgram *p,NSString *key){
      pmchapterface::read(NSUserDefaults.standardUserDefaults,key));
 }
 #include "PMNativeOSChapterEntry.inc"
+#include "PMNativeOSChapterExit.inc"
 void selectorPreloaded(uint64_t ticket,PMNativeOSProgram *p,NSError *err){
  if(ticket!=bridge.ticket || !bridge.loading)return;
  bridge.loading=false;
@@ -576,11 +579,19 @@ void selectorPreloaded(uint64_t ticket,PMNativeOSProgram *p,NSError *err){
  else bridge.program=p;
 }
 }
-void chapterMenu(Runtime &r,P owner){if(menuMediaPlan && !cutTicket)stopMenuMedia();cutChecked([&]{bindMenu(r,owner);});}
+void chapterMenu(Runtime &r,P owner){if(menuMediaPlan && !cutTicket)stopMenuMedia();cutChecked([&]{bindMenu(r,owner);});
+ if(chapterExit.gate.phase==ExitPhase::Waiting){
+     if(menu.owner && menu.handle==chapterExit.gate.handle)awaitExitMenu(&r,chapterExit.serial);
+     else endChapterExit(r,false,"Chapter exit: menu unavailable or automatically routed");
+ }
+}
+void chapterExitSingle(Runtime &r,int handle){observeChapterExitSingle(r,handle);}
 bool chapterPlay(Runtime &r,P button,void (^stock)(void)){
+ if(exitBlocksMenuInput(r))return true;
  bool consumed=false;cutChecked([&]{consumed=prepareMenuPress(r,button,stock);});return consumed;
 }
 bool chapterPointer(Runtime &r,P button,P event,void (^stock)(void)){
+ if(exitBlocksMenuInput(r))return true;
  if(!menu.owner || !event)return false;
  bool consumed=false;cutChecked([&]{
      if(r.enumValue(r.call(event,"get_button"),"UnityEngine.EventSystems.PointerEventData.InputButton")==0)
@@ -821,7 +832,7 @@ bool claims(Runtime &r,P button){
  return mode!=Mode::list || toggle::owns(r,button);
 }
 void dispatchOwned(Runtime &r,P b){
- if(bridge.cover || cutTicket)return;
+ if(chapterExit.gate.phase!=ExitPhase::Idle || bridge.cover || cutTicket)return;
  if(mode==Mode::list){
   if(toggle::press(r,b)==toggle::Press::OpenOS){
    if(!program){P owner=selector;NSString *key=[chapter copy];ready(r,owner,key);return;}
@@ -835,14 +846,14 @@ void dispatchOwned(Runtime &r,P b){
   // cancels a pending native entrance; duplicate Start and slot taps stay consumed.
   if((mode==Mode::detail || mode==Mode::map) && chrome::press(r,b).intent==chrome::Intent::Back &&
      scene::cancelPreparingPlay(r,visit)){
-   if(mode==Mode::detail)closePanel(r);
-   else if(mode==Mode::map)leave(r,true);
+   if(mode==Mode::map && beginChapterExit(r))return;
+   if(mode==Mode::detail)closePanel(r);else if(mode==Mode::map)leave(r,true);
   }
   return;
  }
  if(mode==Mode::map && map::press(r,b))return;
  auto action=chrome::press(r,b);switch(action.intent){
- case chrome::Intent::Back:if(mode==Mode::detail)closePanel(r);else leave(r,true);break;
+ case chrome::Intent::Back:if(mode==Mode::detail)closePanel(r);else if(mode==Mode::map && !beginChapterExit(r))leave(r,true);break;
  case chrome::Intent::List:if(mode==Mode::map && !gated)beginManualCut(r,Mode::mapCut);break;
  case chrome::Intent::Start:if(detail&&selected)playSelection(r,detail,selected);break;
  case chrome::Intent::Slot:for(NSDictionary *e in choices){rows::Row row;if(rowFor(e,row)&&row.slot==action.slot){
@@ -872,6 +883,6 @@ bool dispatch(Runtime &r,P button,P event,bool pointer){
  return true;
 }
 }
-bool press(Runtime &r,P button){return dispatch(r,button,nullptr,false);}
-bool pointerClick(Runtime &r,P button,P event){return dispatch(r,button,event,true);}
+bool press(Runtime &r,P button){return menuBlocksInput(r) || dispatch(r,button,nullptr,false);}
+bool pointerClick(Runtime &r,P button,P event){return menuBlocksInput(r) || dispatch(r,button,event,true);}
 }

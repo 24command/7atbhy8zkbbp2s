@@ -6,6 +6,7 @@
 #import "PMOSRevealView.h"
 #import "PMStockIntroResolver.hpp"
 #import "PMUnlockMedia.h"
+#import "PMUnlockLegacyWindow.h"
 #import "PMUnlockRuntime.hpp"
 #import "PMStockUnlockPresenter.h"
 #include "PMStockUnlockLayout.hpp"
@@ -30,7 +31,7 @@ UIWindow *gameWindow() {
             result = w;
         }
     }
-    return result;
+    return result ?: PMUnlockLegacyUnityWindow();
 }
 
 // Match the native map's nested top-left normalized RectTransforms and FitInParent.
@@ -201,7 +202,7 @@ CGRect focusRect(CGRect bounds, double aspect, CGRect rect) {
     if (i == NSNotFound || i >= (NSUInteger)_program.page->challengeCount) return NO;
     NSDictionary *canonical = _program.challengeRows[i];
     const PMOSChallenge &challenge = _program.page->challenges[i];
-    if (challenge.state == PMOSChallengeLocked || [canonical[@"replaySongs"] count]) return NO;
+    if (challenge.state == PMOSChallengeLocked || ([canonical[@"replaySongs"] count] && !challenge.introOnReplay)) return NO;
     _intro = YES;
     [self playClip:0 challenge:i title:row[@"title"] ?: canonical[@"title"] completion:completion];
     return YES;
@@ -210,6 +211,8 @@ CGRect focusRect(CGRect bounds, double aspect, CGRect rect) {
     PMNativeOSProgram *program = _program;
     NSDictionary *canonical = program.challengeRows[i];
     NSArray *paths = canonical[@"intro"];
+    // Read the policy from the same loaded challenge as the clip list, not a card override.
+    const bool skippable = program.page->challenges[i].introSkippable != 0;
     __weak PMNativeOSActions *weak = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{@autoreleasepool {
         const auto &challenge = program.page->challenges[i];
@@ -234,7 +237,7 @@ CGRect focusRect(CGRect bounds, double aspect, CGRect rect) {
                     if (![visit isCurrent] || !visit->_intro) return;
                     if (ok) [visit playClip:index+1 challenge:i title:title completion:completion];
                     else { visit->_intro = NO; completion(NO); }
-                });
+                },false,skippable);
                 if (owner->_ownsMedia) return;
             }
             owner->_intro = NO;

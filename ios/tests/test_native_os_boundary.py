@@ -128,6 +128,7 @@ struct Runtime {
     P call(P,const char*) {++queries; if(mouse<0)throw std::runtime_error("event expired");return &mouse;}
     int enumValue(P v,const char*) {return *static_cast<int*>(v);}
 } runtime, other;
+bool waiting=false;bool menuBlocksInput(Runtime &r){return waiting && &r==&runtime;}
 int sceneHandle(Runtime&,P value){return *static_cast<int*>(value);}
 void PMDiagnosticsWrite(const char*){}
 void PMDoorDiscardPreviewOutcome(){}
@@ -225,6 +226,8 @@ template<class F>bool cutChecked(F f){try{f();return true;}catch(...){return fal
         code += r'''
 int main(){
     Runtime &r=runtime; P button=&ownedButton,event=&runtime;
+    waiting=true;assert(press(r,button) && pointerClick(r,button,event) && !actions && !r.queries);
+    assert(!press(other,button));waiting=false;
     mode=Mode::list;selector=button;requestedEntry=generation;
     selectorFrame(r,button);assert(!entries && requestedEntry);
     r.lockTouch=true;r.loadOver=true;selectorFrame(r,button);assert(!entries);
