@@ -31,7 +31,7 @@ class PMAOneShot(unittest.TestCase):
     def test_legacy_gif_video_and_held_transition_unchanged(self):
         for name,(start,end) in SECTIONS.items():
             with self.subTest(region=name):
-                self.assertEqual(hashlib.sha256(between(MEDIA,start,end).encode()).hexdigest(),HASHES[name])
+                self.assertEqual(hashlib.sha256(between(MEDIA,start,end).removesuffix('#include "PMCoveredMovieSkip.inc"\n').encode()).hexdigest(),HASHES[name])
     def test_queue_and_stale_completions(self):
         block=between(MEDIA,'- (void)requestSequenceFrame:(NSUInteger)frame {','- (void)stepSequence:')
         self.assertLess(block.index('dispatch_async(PMUnlockSequenceQueue()'),block.index('PMOSFrameSequenceOpen'))

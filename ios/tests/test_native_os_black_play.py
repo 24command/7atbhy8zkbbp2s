@@ -20,6 +20,11 @@ class CoveredPlay(unittest.TestCase):
   s=(R/'PMNativeOSBlackPlay.mm').read_text('utf-8')
   covered=s.split('void onCovered(',1)[1].split('bool sample(',1)[0]
   self.assertIn('PMPresentTransitionMedia(p->moviePath,nil,0,-1,nil,nil,ended)',covered)
+  self.assertIn('p->movieSkippable ? PMPresentSkippableCoveredMovie(p->moviePath,ended)',covered)
+  skip=(R/'PMCoveredMovieSkip.inc').read_text('utf8')
+  self.assertIn('PMPresentTransitionMedia(path,nil,0,-1,nil,nil,done)',skip)
+  self.assertIn('self.load ||',skip)
+  self.assertIn('_timeline.phase!=PMHeldTransition::Phase::Playing',skip);self.assertIn('[self finish:YES]',skip)
   self.assertIn('ended(NO)',covered)
   completion=covered.split('auto ended=',1)[1].split('};',1)[0]
   self.assertIn('!owns(p)||!p->gate.endMovie(completed)',completion)

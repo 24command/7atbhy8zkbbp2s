@@ -448,7 +448,7 @@ void diagnosticTick(Runtime&r,P progressControl,const char *source){
  }
 }
 void tickGameplay(Runtime&r,P progressControl,const char *source){
- if(!progressControl||courseScoreFrozen())return; // ProgressControl owns course failure.
+ if(!progressControl||(attempt&&attempt->trackLost()))return; // ProgressControl owns the death flash and exit.
  diagnosticTick(r,progressControl,source);
  float now=r.get<float>(progressControl,"nowTime");
  if(!attempt||!attempt->shouldApplyGameplay())return;
@@ -461,23 +461,12 @@ void tickGameplay(Runtime&r,P progressControl,const char *source){
    observe(score(),c.code,c.offset,phimod::Rating::Perfect);
    credit(score(),c.code,c.offset,{c.position[0],c.position[1],c.position[2]},c.hold,nullptr);
   }
-  bool hpLost=attempt->options().hpEnabled&&attempt->trackLost();
-  auto action=attempt->pendingAction(playing||pmhp::failing()||hpLost,r.get<bool>(progressControl,"leave"),r.get<bool>(progressControl,"levelBreak"));
+  auto action=attempt->pendingAction(playing,r.get<bool>(progressControl,"leave"),r.get<bool>(progressControl,"levelBreak"));
   P info=r.get<P>(progressControl,"levelInformation");
   if(action==phimod::Action::Retry){
    if(progressControl==doorProgress)abandonBoundDoor();
    if(attempt->options().requiresSaveProtection())guard.store(true);r.call(progressControl,"LevelBreak",{"System.String"},{r.string_new("Level")});
    r.put(info,"levelOver",true);r.put(info,"canPause",false);r.call(r.get<P>(progressControl,"audioSource"),"Stop");attempt->acknowledgeAction(action);diagf("gameplay retry dispatched");
-  }else if(action==phimod::Action::TrackLost&&!levelOverStarted&&pmhp::failureReady(r,progressControl)){
-   // Abort through the native exit path, never create a completed-chart result.
-   diagf("HP failure ready; returning to SongSelector");
-   guard.store(true);
-   r.call(progressControl,"LevelBreak",{"System.String"},{r.string_new("SongSelector")});
-   levelOverStarted=true;attempt->acknowledgeAction(action);
-   r.put(info,"levelOver",true);r.put(info,"canPause",false);
-   r.call(r.get<P>(progressControl,"audioSource"),"Stop");
-   pmhp::finish(r);
-   diagf("HP exit dispatched: SongSelector (no result)");
   }
   pmhp::frame(r,attempt->hp());
  }catch(const std::exception&e){lastError=std::string("Transition pending: ")+e.what();diagf("Transition pending: %s",e.what());NSLog(@"[PhiMod] %s",lastError.c_str());}
@@ -496,40 +485,34 @@ void updateStoryPresentation(P pc){
 void onProgressUpdate(P self,P mi){
  if(pmnativeblackplay::blockProgress(R(),self))return;
  if(pmextrasong::block(R(),self))return;
+ // Once started, keep the final black frame until Level teardown. Do not run
+ // native Update/LevelBreak (which would play a second exit transition).
+ if(applying() && attempt->trackLost() && self==progress()){
+  if(levelOverStarted)return;
+  auto &r=R();bool course=courseScoreFrozen();
+  try{
+   // A manual exit already in flight still owns ordinary play. Door loss was
+   // published by observeDoorLoss; the selector consumes that same outcome.
+   if(course || pmhp::failing() || attempt->pendingAction(true,r.get<bool>(self,"leave"),r.get<bool>(self,"levelBreak"))==phimod::Action::TrackLost){
+    if(!pmhp::failureReady(r,self))return;
+    guard.store(true);
+    if(course){
+     if(pmchallenge::variable())pmchallenge::restoreList(r,pmchallenge::cursor+1);
+     pmhp::finishChallenge(r,self);pmchallenge::atResult=true;
+    }
+    levelOverStarted=true;
+    diagf(course?"HP course failure: loading ChallengeModeOver":"HP failure ready; returning to SongSelector");
+    r.stat(r.type("UnityEngine.SceneManagement","SceneManager"),"LoadScene",{"System.String"},{r.string_new(course?"ChallengeModeOver":"SongSelector")});
+    return;
+   }
+  }catch(const std::exception&e){levelOverStarted=false;if(course)pmchallenge::atResult=false;diagf("HP failure transition: %s",e.what());return;}
+ }
  if(songinterruption::tick(songinterruption::Entry::Progress,self))return;
  if(timedlife::tick(songinterruption::Entry::Progress,self,mi))return;
  uint64_t count=++progressUpdateCalls;bool heartbeat=heartbeatDue(lastProgressHeartbeat,count);
  if(heartbeat)diagf("ProgressControl.Update enter n=%llu",(unsigned long long)count);
- // The native end timer can already be running when the last note drains HP.
- // Let the existing LIFE fade dispatch LevelBreak before advancing that timer.
- if(self==lostDoorProgress && applying() && !levelOverStarted){
-  auto &r=R();
-  if(!r.get<bool>(self,"leave") && !r.get<bool>(self,"levelBreak")){
-   tickGameplay(r,self,"Door HP failure");
-   return;
-  }
- }
- // Once the lethal judgment has returned, the course owns this frame. Native
- // leave/levelBreak and practice gates must not suppress or race the death fade.
- if(courseScoreFrozen() && self==progress()){
-  if(levelOverStarted)return;
-  try{
-   auto&r=R();
-   if(!pmhp::failureReady(r,self))return;
-   if(pmchallenge::variable())pmchallenge::restoreList(r,pmchallenge::cursor+1);
-   guard.store(true);
-   pmhp::finishChallenge(r,self);
-   levelOverStarted=true;pmchallenge::atResult=true;
-   diagf("HP course failure: loading ChallengeModeOver");
-   r.stat(r.type("UnityEngine.SceneManagement","SceneManager"),"LoadScene",{"System.String"},{r.string_new("ChallengeModeOver")});
-  }catch(const std::exception&e){levelOverStarted=false;pmchallenge::atResult=false;if(heartbeat)diagf("HP course failure transition: %s",e.what());}
-  return;
- }
  try{if(pmpractice::beforeProgress(R(),self)){if(pmpractice::consumeRestart())restartPracticeSession();if(heartbeat)logProgressSnapshot(R(),self,"ProgressControl.Update paused",count);return;}}
  catch(const std::exception&e){diagf("Practice pre-update failed: %s",e.what());}
- // Failure fading must keep advancing when the native judge stops updating.
- if(attempt && attempt->trackLost() && !levelOverStarted && self==progress())
-  tickGameplay(R(),self,"HP failure progress");
  {songinterruption::PauseFence terminalFence;
   StoryPauseScope pause(R(),self,false,pmstory::blocksPause,pmsecretcourse::pauseOwner());orig<VoidFn>(h::progressUpdate)(self,mi);}
  if(pmextrasong::block(R(),self))return;
@@ -670,7 +653,7 @@ void onScoreUpdate(P self,P mi){
   try{auto &r=R();auto o=attempt->options();
    if(o.noComboScore){float accuracy=0;int total=0;if(readAccuracy(self,accuracy,total)){float value=accuracy*10000.f;r.put(self,"scoreOfNote",1000000.f/total);r.put(self,"_score",value);r.put(self,"_percent",value/1000000.f);char digits[32];snprintf(digits,sizeof(digits),"%07d",int(std::round(value)));r.text(r.get<P>(self,"score"),digits);r.text(r.get<P>(self,"comboText"),"NO COMBO");}}
    updateRealtimeAccuracy(r,self,o.accuracyDisplay);
-   if(o.hpEnabled){pmhp::frame(r,attempt->hp());pmhp::scoreFrame(r,self);r.text(r.get<P>(self,"comboText"),"LIFE");r.text(r.get<P>(self,"combo"),std::to_string(int(std::ceil(attempt->hp()))).c_str());}
+   if(o.hpEnabled){pmhp::frame(r,attempt->hp());pmhp::scoreFrame(r,self);r.text(r.get<P>(self,"comboText"),"LIFE");r.text(r.get<P>(self,"combo"),std::to_string(int(std::ceil(pmhp::hudLife(attempt->hp())))).c_str());}
    else if(o.autoplay)r.text(r.get<P>(self,"comboText"),"AUTOPLAY");
   }catch(const std::exception&e){lastError=std::string("Score update: ")+e.what();NSLog(@"[PhiMod] %s",lastError.c_str());}
 }

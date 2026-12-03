@@ -69,7 +69,7 @@ void sampleCourse(P progress,P mi){
  courseWindows=v;
 }
 void discard(){
- pmhp::endPhaseCounter();host.release(owner);owner={};saved={};phase=Phase::idle;
+ pmhp::endPhaseCounter(R());host.release(owner);owner={};saved={};phase=Phase::idle;
 }
 void release(){
  if(phase==Phase::idle)return;
@@ -123,13 +123,13 @@ bool tick(Entry entry,P object,P mi,bool after=false){
    host.capture(owner,saved);phase=Phase::holding;
    host.pause(owner);host.hold(owner,saved);
    counter.before=attempt->hp();counter.start=songinterruption::visualNow();
-   pmhp::phaseCounter(counter.before,counter.target);
+   pmhp::phaseCounter(R(),counter.before,0,counter.width(counter.start,attempt->options().hpMax));
    diagf("Timed HP pause song=%.6f clip=%.6f hp=%g target=%g",saved.now,saved.clipTime,counter.before,counter.target);
    return true;
   }
   if(entry!=Entry::Progress)return true;
   host.repauseIfPlaying(owner);host.hold(owner,saved);
-  double now=songinterruption::visualNow();pmhp::phaseCounter(counter.value(now),counter.target);
+  double now=songinterruption::visualNow();pmhp::phaseCounter(R(),counter.value(now),counter.center(now),counter.width(now,attempt->options().hpMax));
   if(!counter.done(now))return true;
   sampleCourse(progress,mi);
   const auto previous=attempt->options();
@@ -140,7 +140,7 @@ bool tick(Entry entry,P object,P mi,bool after=false){
    attempt->changeLifePhase(previous.hpMax,previous.hpDelta);attempt->seedTrackHP(counter.before);
    pmhp::changeLifeCap(R(),previous.hpMax);pmhp::frame(R(),counter.before);throw;
   }
-  phase=Phase::course;PMDoorTimedProfileApplied();pmhp::endPhaseCounter();
+  phase=Phase::course;PMDoorTimedProfileApplied();pmhp::endPhaseCounter(R());
   diagf("Timed HP resumed song=%.6f hp=%g course P/G/B=%.6f/%.6f/%.6f",saved.now,attempt->hp(),courseWindows[0],courseWindows[1],courseWindows[2]);
   return true;
  }catch(const std::exception&e){diagf("Timed HP abandoned: %s",e.what());abandonOwner();return phase==Phase::recovering;}

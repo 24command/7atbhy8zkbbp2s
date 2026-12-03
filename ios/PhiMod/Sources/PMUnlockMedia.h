@@ -33,3 +33,5 @@ BOOL PMPresentTransitionMedia(NSString * _Nullable path, UIView * _Nullable over
                               void (^ _Nullable sample)(double),
                               void (^ _Nullable load)(void (^resume)(BOOL)),
                               void (^ _Nullable completion)(BOOL));
+// Covered gameplay launches only: no load marker or external overlay can be bypassed.
+BOOL PMPresentSkippableCoveredMovie(NSString * _Nonnull path, void (^ _Nonnull completion)(BOOL));

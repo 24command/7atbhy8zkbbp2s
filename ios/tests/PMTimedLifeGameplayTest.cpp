@@ -53,7 +53,7 @@ void PMDoorTimedProfileApplied(){++applied;}
 std::unique_ptr<phimod::Session> attempt;
 namespace pmhp {
  float display=-1,cap=0;
- void phaseCounter(float x,float){display=x;}void endPhaseCounter(){display=-1;}
+ float center=0,width=0;void phaseCounter(Runtime&,float x,float y,float z){display=x;center=y;width=z;}void endPhaseCounter(Runtime&){display=-1;}
  void changeLifeCap(Runtime&,float value){cap=value;}void frame(Runtime&,float){}
 }
 namespace songinterruption {
@@ -98,10 +98,12 @@ int main(){
   for(auto e:{E::Audio,E::Notes,E::Judge}){
    assert(!timedlife::tick(e,other,nullptr));assert(timedlife::tick(e,e==E::Audio?audio:e==E::Notes?notes:judge,nullptr));
   }
-  songinterruption::wall=1.35;assert(progressTick() && attempt->hp()==init[i]);
-  if(init[i]!=target[i])assert(pmhp::display>init[i] && pmhp::display<target[i]);
-  songinterruption::wall=1.8;assert(progressTick() && pmhp::display==target[i] && !fake.resumed);
-  songinterruption::wall=2;assert(progressTick() && fake.resumed==1 && fake.song==159.012 && fake.cursor==159.043);
+  songinterruption::wall=1.25;assert(progressTick() && pmhp::center==1 && pmhp::display==init[i]);
+  float rebased=pmhp::width; songinterruption::wall=1.55;assert(progressTick() && attempt->hp()==init[i]);
+  if(init[i]!=target[i])assert(pmhp::display>init[i] && pmhp::display<target[i] && pmhp::width>rebased && pmhp::width<1);
+  songinterruption::wall=2.01;assert(progressTick() && pmhp::display==target[i] && !fake.resumed);
+  songinterruption::wall=2.2;assert(progressTick() && pmhp::center<1 && pmhp::center>0 && pmhp::width==1 && !fake.resumed);
+  songinterruption::wall=2.4;assert(progressTick() && fake.resumed==1 && fake.song==159.012 && fake.cursor==159.043);
   assert(applied==1 && pmhp::display<0 && pmhp::cap==target[i] && attempt->hp()==target[i] && samples==1);
   assert(!progressTick() && samples==2 && fake.paused==1 && runtime.patch.enabled==1 && runtime.patch.engineBad==.22f);
   assert(runtime.w[0]==.08f && !runtime.staticCourse && !runtime.nativeCourse && runtime.playing && runtime.loaded);
@@ -115,7 +117,7 @@ int main(){
  failSample=true;songinterruption::wall+=1;assert(!progressTick() && !doorProgress && !applied && fake.resumed==1);failSample=false;
  assert(runtime.w[2]==.22f && runtime.patch.enabled && !runtime.nativeCourse && runtime.playing);
  start(1,100,{0,-1,-10,-20});fake.song=159;assert(progressTick());fake.valid=false;assert(!progressTick() && !doorProgress && !fake.resumed);
- start(1,100,{0,-1,-10,-20});fake.song=159;assert(progressTick());fake.failResume=true;songinterruption::wall+=1;
+ start(1,100,{0,-1,-10,-20});fake.song=159;assert(progressTick());fake.failResume=true;songinterruption::wall+=1.4;
  assert(progressTick() && timedlife::phase==timedlife::Phase::recovering && !doorProgress && !applied);
  assert(attempt->hp()==1 && attempt->options().hpMax==1 && pmhp::cap==1);
  fake.failResume=false;assert(!progressTick() && fake.resumed==1 && pmhp::display<0);

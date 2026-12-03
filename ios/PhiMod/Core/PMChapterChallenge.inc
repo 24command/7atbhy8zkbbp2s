@@ -102,6 +102,17 @@ static void challengeStage(lua_State *L, PMOSChallenge *c, int songs) {
     c->normalDetail = fieldBool(L,"normalDetail");
     c->ignoreSongEffects = fieldBool(L,"ignoreSongEffects");
     if(c->countAttempts && strlen(c->id) > PMOSProgressKeyMax-(sizeof("door..starts")-1))luaL_error(L,"counted challenge id too long");
+    int locks = presentationArray(L,"lockedSlots",4);
+    for (int i=0; i<locks; ++i) {
+        static const char *const names[] = {"EZ","HD","IN","AT"};
+        lua_rawgeti(L,-1,i+1);
+        char name[8]; word(L,-1,name,sizeof(name)); lua_pop(L,1);
+        unsigned slot=0; while (slot<4 && strcmp(name,names[slot])) ++slot;
+        if (slot==4) luaL_error(L,"lockedSlots expects EZ, HD, IN or AT");
+        if (c->lockedSlotMask & (1u<<slot)) luaL_error(L,"duplicate lockedSlots entry");
+        c->lockedSlotMask |= 1u<<slot;
+    }
+    lua_pop(L,1);
     c->optionCount = presentationArray(L,"choices",PMOSMaxChallengeReplays);
     if (!lua_isnil(L,-1) && !c->optionCount) luaL_error(L,"choices must not be empty");
     for (int i=0;i<c->optionCount;++i) {
@@ -121,6 +132,8 @@ static void challengeStage(lua_State *L, PMOSChallenge *c, int songs) {
         if (!ext || tolower((unsigned char)ext[1])!='m' || c->coveredMovie[0]=='@') luaL_error(L,"coveredMovie expects local .mp4");
     }
     lua_pop(L,1);
+    c->coveredMovieSkippable=fieldBool(L,"coveredMovieSkippable");
+    if(c->coveredMovieSkippable && !c->coveredMovie[0])luaL_error(L,"coveredMovieSkippable requires coveredMovie");
     lua_getfield(L,1,"timedHP");
     if (!lua_isnil(L,-1)) {
         luaL_checktype(L,-1,LUA_TTABLE);

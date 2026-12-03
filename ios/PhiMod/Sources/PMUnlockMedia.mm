@@ -561,3 +561,4 @@ BOOL PMPresentTransitionMedia(NSString *path,UIView *overlay,double duration,dou
  view.sample=sample;view.load=load;view.completion=completion;
  activeMedia=view;[window addSubview:view];[view start];return YES;
 }
+#include "PMCoveredMovieSkip.inc"

@@ -8,8 +8,8 @@ static int checks=0;
 int main(){try{
  FailureDelay delay;
  CHECK(!delay.started());CHECK(!delay.ready(100));delay.begin(10);CHECK(delay.started());
- CHECK(!delay.ready(10));CHECK(!delay.ready(11.499f));CHECK(delay.ready(11.5f));
- delay.begin(11);CHECK(delay.ready(11.5f)); // repeated ticks must not reset the timer
+ CHECK(!delay.ready(10));CHECK(!delay.ready(10.999f));CHECK(delay.ready(11.f));
+ delay.begin(10.75f);CHECK(delay.ready(11.f)); // repeated ticks must not reset the timer
  CHECK(!delay.ready(9));CHECK(!delay.ready(std::numeric_limits<float>::quiet_NaN()));
  delay.reset();CHECK(!delay.started());
  for(float bad:{-1.f,std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN()}){

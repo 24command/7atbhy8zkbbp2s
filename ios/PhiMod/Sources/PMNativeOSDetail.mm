@@ -3,6 +3,7 @@
 #import "PMNativeOSMojibake.h"
 #import <ImageIO/ImageIO.h>
 #import "PMDiagnostics.h"
+#include <algorithm>
 #include <cmath>
 #include <chrono>
 #include <memory>
@@ -41,12 +42,17 @@ struct Cover {
         }
     }
 };
+struct SlotLock {
+    Root grade,icon; bool wasEnabled=false;
+    explicit SlotLock(Runtime &r):grade(r),icon(r){}
+};
 struct Visit {
     Style style; uint64_t id; Root root,controller,row,originalSongs,privateSongs;
     int selected=0,level=0; bool swapped=false,shown=false,narrow=false;
     presentation::Clock clock;
     std::vector<std::unique_ptr<TextSlot>> texts;
     std::vector<std::unique_ptr<DifficultyLabel>> difficultyLabels;
+    std::vector<std::unique_ptr<SlotLock>> locks;
     std::map<std::string,std::unique_ptr<Cover>> covers;
     Root sourceEncoding,shiftJis,atObject;bool encodingTried=false;
     bool atHidden=false,atWasActive=false,coverOverride=false;
@@ -163,16 +169,52 @@ P prepareCover(Runtime &r,Visit &v,NSString *path,NSData *prepared,P supplied){
     need(asset->sprite.get(),"detail: cover sprite allocation failed");
     P result=asset->sprite.get();v.covers.emplace(key,std::move(asset));return result;
 }
+// Private 48px monochrome lock, rasterized once per detail visit, shared across slots.
+P lockSprite(Runtime &r,Visit &v){
+    static NSData *png=[[NSData alloc] initWithBase64EncodedString:@"iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAQAAAD9CzEMAAADI0lEQVR42rWYPYhcVRTHf/e+t5uFmLUIRHBFFmMgoFEs1CKmURFL24goVjam1cLOTkSLQAQlEBsbCwUbiWJIYRG0iKDNErARJaLGr8LdefPuz+Y6Hzvz3rw3s54pZubdc8//nnPu+Z97X5COEvIHICEdJwa7GS8Y7ntWIOlgAApqIHKC4xwD/uIGN9gFCtJCT2z/BKO45et+a+VYvvcd7xcxtltYZB7xnL9ls5W77jowqbrnG24sgmg3H9z0I1UHDpyU//5/5Yl2iOYcBCKBK5yhIlIAsMNPwFFOsg7UJNb4gUf4mdCY8EbsQnxL3bNW//FtT1nmseO+6k21dqB+lrV7hagQT6uVQ3XHh/PzOArH3V5Rh1bqS80QTQBRvKoOrP3FbXHNmJOO0TXxkNfVytofPWIYjXYAiOIpk8mh+qy4PqNTig9YmazUs/lJR4BSfEXdU7+bCMtsGD9Ud01+0BSk2FiBDwIJuExq0AoEPsnf9xHn76P5U2vg3jx6rXEJCbkOrAF3sYmZCjsATI4MWpmmGmmHdjNtTLr8aCeAFaVsYP9xPCNlJop5ZFJMkHoxrw2Vc3xKDGHUYP5mONNsxvLHiHFukUa9owUgktjgMW7jaA7g4xyenTbS3cq/1znL71zj1sx2nang0+64rNz0uf3kPUnXEdnmGzZzixw3+PaGOq6dAniSL6Y83kcQb2aCWE4G6ufTPsSpaMHJVvpYfDyA7UwxDXVQLS6dBTJs30Xt5msCYENdzLVQ9ljb2LDd/ewe70TgMk9xhksEXIUq5gen4GueBuBLCp6nbg1Ubw8E3iVwiHUKLnTh0f45OILUQM3h7pNiZz05xx3UJDZ4Lft0wAD38DGBxHmeYNgtA/0ajhwjAHd230P9chCoKAn9qr3sRQOJvYlGf8AAAdjifeTRPqHtB3A7L/TNXb8QmdvK/5aD0FN/jquyqtgOUK4MUDQDBODX7nf4uatP/DlNhOU+5y7yIuUKjbPgPZh6LzBzLnrZ2uXlfL66N15jI4mHeIbN7ow/WumAT7m6v9vN3pNjl1ccLRvZxS9D4tInI2fPsP8C9VpOzaVZW0UAAAAASUVORK5CYII=" options:0];
+    return prepareCover(r,v,@":slot-lock",png,nullptr);
+}
+void bindLock(Runtime &r,Visit &v,P info){
+    P grade=member(r,info,"difficulty");within(r,v.root.get(),grade);
+    P parent=r.call(grade,"get_rectTransform"),sprite=lockSprite(r,v);
+    v.locks.push_back(std::make_unique<SlotLock>(r));auto &lock=*v.locks.back();
+    lock.wasEnabled=r.unbox<bool>(r.call(grade,"get_enabled"));lock.grade.set(grade);
+    lock.icon.set(r.object_new(r.type("UnityEngine","GameObject")));P obj=lock.icon.get();
+    r.call(obj,".ctor",{"System.String"},{r.string_new("PMDetailSlotLock")});active(r,obj,false);
+    int layer=r.unbox<int>(r.call(gameObject(r,grade),"get_layer"));r.call(obj,"set_layer",{"System.Int32"},{&layer});
+    auto add=[&](const char *ns,const char *name){return r.call(obj,"AddComponent",{"System.Type"},{r.type_get_object(r.class_get_type(r.type(ns,name)))});};
+    P rect=add("UnityEngine","RectTransform");bool world=false;
+    r.call(rect,"SetParent",{"UnityEngine.Transform","System.Boolean"},{parent,&world});
+    float center[]={.5f,.5f},zero[]={0.f,0.f};
+    for(const char *key:{"set_anchorMin","set_anchorMax","set_pivot"})r.call(rect,key,{"UnityEngine.Vector2"},{center});
+    r.call(rect,"set_anchoredPosition",{"UnityEngine.Vector2"},{zero});
+    struct Bounds {float x,y,w,h;};auto box=r.unbox<Bounds>(r.call(parent,"get_rect"));
+    float side=float(r.unbox<int>(r.call(grade,"get_fontSize")));
+    if(box.w>0)side=std::min(side,box.w);if(box.h>0)side=std::min(side,box.h);
+    float size[]={side*.9f,side*.9f};r.call(rect,"set_sizeDelta",{"UnityEngine.Vector2"},{size});
+    P image=add("UnityEngine.UI","Image");setBool(r,image,"set_raycastTarget",false);
+    struct Tint {float r,g,b,a;};auto color=r.unbox<Tint>(r.call(grade,"get_color"));
+    r.call(image,"set_color",{"UnityEngine.Color"},{&color});r.call(image,"set_sprite",{"UnityEngine.Sprite"},{sprite});
+    setBool(r,grade,"set_enabled",false);active(r,obj,true);
+}
+void clearLocks(Runtime &r,Visit &v){
+    for(auto &lock:v.locks){
+        if(r.alive(lock->icon.get())){active(r,lock->icon.get(),false);r.stat(r.type("UnityEngine","Object"),"Destroy",{"UnityEngine.Object"},{lock->icon.get()});}
+        if(r.alive(lock->grade.get()))setBool(r,lock->grade.get(),"set_enabled",lock->wasEnabled);
+    }
+    v.locks.clear();
+}
 void restoreAT(Runtime &r,Visit &v){
     if(v.atHidden&&r.alive(v.atObject.get()))active(r,v.atObject.get(),v.atWasActive);
     v.atHidden=false;v.atObject.set(nullptr);
 }
 void restorePresentation(Runtime &r,Visit &v){
+    clearLocks(r,v);
     for(auto &entry:v.texts)if(r.alive(entry->target.get()))label(r,entry->target.get(),entry->original);
     for(auto &entry:v.difficultyLabels)if(r.alive(entry->target.get()))label(r,entry->target.get(),entry->original);
     restoreAT(r,v);
 }
-void bindPresentation(Runtime &r,Visit &v,const Options &o){
+void bindPresentation(Runtime &r,Visit &v,const Options &o,unsigned lockedSlots){
     P c=v.controller.get();v.texts.clear();v.difficultyLabels.clear();v.difficultyOverride=o.difficulty;
     const char *c8[]={"songNameText","songArtistText","charterText"};
     const char *c9[]={"titleText","composerText"};
@@ -211,12 +253,13 @@ void bindPresentation(Runtime &r,Visit &v,const Options &o){
     }
     // dump.cs: LevelBarController.levelInfos is LevelInfo[]; LevelInfo is a
     // managed record (not a Component). Only its mainObject/Text are Unity objects.
-    if(!o.difficulty&&o.showAT)return;
+    if(!o.difficulty&&o.showAT&&!lockedSlots)return;
     P bar=member(r,c,"levelBarController"),infos=r.get<P>(bar,"levelInfos");
     need(infos,"detail: missing native level infos");
     for(uintptr_t i=0;i<r.array_length(infos);++i){
         P info=r.arrayAt(infos,int(i));need(info,"detail: missing native level info");
         if(o.difficulty){addDifficulty(info,"difficulty");addDifficulty(info,"level");}
+        if(i<4 && (lockedSlots & (1u<<i)) && (i!=3 || o.showAT)) bindLock(r,v,info);
         if(i==3&&!o.showAT){
             P tr=member(r,info,"mainObject");within(r,v.root.get(),tr);
             v.atObject.set(gameObject(r,tr));v.atWasActive=r.unbox<bool>(r.call(v.atObject.get(),"get_activeSelf"));
@@ -247,6 +290,7 @@ void present(Runtime &r,Visit &v,double elapsed,bool force=false){
         need(r.alive(target->target.get()),"detail: difficulty target unloaded");
         if(![r.string(r.call(target->target.get(),"get_text")) isEqualToString:v.difficultyOverride])label(r,target->target.get(),v.difficultyOverride);
     }
+    for(auto &lock:v.locks)if(r.unbox<bool>(r.call(lock->grade.get(),"get_enabled")))setBool(r,lock->grade.get(),"set_enabled",false);
     if(v.atHidden&&r.alive(v.atObject.get())&&r.unbox<bool>(r.call(v.atObject.get(),"get_activeSelf")))active(r,v.atObject.get(),false);
 }
 void validateRow(Runtime &r,P row,int slot){
@@ -348,6 +392,7 @@ void exactC9Cover(Runtime &r,P c,P row,P provided){
     r.call(member(r,c,"songCoverImage"),"set_sprite",{"UnityEngine.Sprite"},{sprite});
 }
 void dispose(Runtime &r,Visit &v){
+    clearLocks(r,v);
     P c=v.controller.get();if(!r.alive(c))return;
     if(v.style==Style::c9){if(v.shown)r.call(c,"Close");return;}
     // Restore the managed list before the coordinator destroys the private donor.
@@ -363,7 +408,7 @@ P findDonor(Runtime &r,P root,Style style){
     const char *name=style==Style::c8?"Chapter8SelectMusicControl":"Chapter9SongDetailsControl";
     P all=r.children(root,r.klass(name));return all&&r.array_length(all)==1?r.arrayAt(all,0):nullptr;
 }
-uint64_t open(Runtime &r,Style style,P root,P row,int slot,const Speech &speech,bool narrow,P coverSprite,NSDictionary *presentation){
+uint64_t open(Runtime &r,Style style,P root,P row,int slot,const Speech &speech,bool narrow,P coverSprite,NSDictionary *presentation,unsigned lockedSlots){
     if(!NSThread.isMainThread||current||!std::isfinite(speech.seconds)||speech.seconds<0||speech.seconds>INT32_MAX)return 0;
     if(++sequence==0)++sequence; // token zero is reserved
     auto v=std::make_unique<Visit>(r,style,sequence);
@@ -390,12 +435,12 @@ uint64_t open(Runtime &r,Style style,P root,P row,int slot,const Speech &speech,
             int state=1;r.call(member(r,c,"songDetailTweenControl"),"SetState",{"System.Int32"},{&state});
             c8Speech(r,root,member(r,c,"chapter8HintControl"),speech);
         }
-        v->coverOverride=coverSprite!=nullptr;bindPresentation(r,*v,config);present(r,*v,0,true);
+        v->coverOverride=coverSprite!=nullptr;bindPresentation(r,*v,config,lockedSlots);present(r,*v,0,true);
         uint64_t id=v->id;current=std::move(v);return id;
     }catch(const std::exception &e){warn(e.what());}}@catch(NSException *e){warn(e.reason.UTF8String);}
     cleanup(r,*v);return 0;
 }
-bool update(Runtime &r,uint64_t token,P row,int slot,P coverSprite,NSDictionary *presentation){
+bool update(Runtime &r,uint64_t token,P row,int slot,P coverSprite,NSDictionary *presentation,unsigned lockedSlots){
     if(!NSThread.isMainThread||!current||current->id!=token||&current->root.r!=&r)return false;
     @try{try{
         Options config=options(presentation);
@@ -405,7 +450,7 @@ bool update(Runtime &r,uint64_t token,P row,int slot,P coverSprite,NSDictionary 
         else if(v.row.get()!=row||(v.coverOverride&&!coverSprite))r.call(c,"Open",{"SongSelectorItem","System.Int32","System.Boolean"},{row,&slot,&v.narrow});
         else r.call(c,"UpdateInfo",{"SongSelectorItem","System.Int32"},{row,&slot});
         if(v.style==Style::c9)exactC9Cover(r,c,row,coverSprite);
-        v.coverOverride=coverSprite!=nullptr;v.row.set(row);bindPresentation(r,v,config);
+        v.coverOverride=coverSprite!=nullptr;v.row.set(row);bindPresentation(r,v,config,lockedSlots);
         present(r,v,v.clock.started?v.clock.last-v.clock.epoch:0,true);return true;
     }catch(const std::exception &e){warn(e.what());}}@catch(NSException *e){warn(e.reason.UTF8String);}
     close(r,token);return false;

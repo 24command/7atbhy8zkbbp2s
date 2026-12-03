@@ -22,7 +22,10 @@ bool enabled=false,finished=false,backgroundOwned=false,textOwned=false;
 float life=0,originalOpacity=0,originalGlow=0,hitFlashAt=-1;
 bool hitPending=false;
 UIView *fallbackFlash=nil;
-UILabel *phaseLabel=nil;
+// These are the same combo / comboText transforms used by the normal HP HUD.
+struct PhaseVec {float x,y,z;};
+struct PhaseText {uint32_t handle=0;PhaseVec origin{},delta{};};
+PhaseText phaseText[2];bool counterActive=false;float counterWidth=0,counterNumber=0;
 Color originalMain{},originalCover{},originalText[2]{};
 P target(Runtime&r,uint32_t h){return h?r.gchandle_get_target(h):nullptr;}
 void release(Runtime&r,uint32_t &h){if(h){r.gchandle_free(h);h=0;}}
@@ -31,19 +34,15 @@ void activeObject(Runtime&r,P p,bool value){if(r.alive(p))r.call(p,"SetActive",{
 void destroy(Runtime&r,uint32_t &h){P p=target(r,h);if(r.alive(p))r.stat(r.type("UnityEngine","Object"),"Destroy",{"UnityEngine.Object"},{p});release(r,h);}
 float time(Runtime&r){return r.unbox<float>(r.stat(r.type("UnityEngine","Time"),"get_time"));}
 void showFallbackFlash(){
- for(UIScene *scene in UIApplication.sharedApplication.connectedScenes){
-  if(scene.activationState!=UISceneActivationStateForegroundActive||![scene isKindOfClass:UIWindowScene.class])continue;
-  for(UIWindow *window in ((UIWindowScene*)scene).windows){
-   if(window.hidden||window.windowLevel!=UIWindowLevelNormal)continue;
-   [fallbackFlash removeFromSuperview];
-   fallbackFlash=[[UIView alloc] initWithFrame:window.bounds];
-   fallbackFlash.userInteractionEnabled=NO;
-   fallbackFlash.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-   fallbackFlash.backgroundColor=[UIColor colorWithRed:.75 green:.03 blue:.08 alpha:.65];
-   [window addSubview:fallbackFlash];
-   [UIView animateWithDuration:1.5 animations:^{fallbackFlash.alpha=0;}];return;
-  }
- }
+ UIWindow *window=PMGameplayUnityView().window;
+ if(!window || window.hidden || window.windowLevel!=UIWindowLevelNormal)return;
+ [fallbackFlash removeFromSuperview];
+ fallbackFlash=[[UIView alloc] initWithFrame:window.bounds];
+ fallbackFlash.userInteractionEnabled=NO;
+ fallbackFlash.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+ fallbackFlash.backgroundColor=[UIColor colorWithRed:.75 green:0 blue:0 alpha:1];
+ [window addSubview:fallbackFlash];
+ [UIView animateWithDuration:phimod::deathFlashSeconds animations:^{fallbackFlash.backgroundColor=UIColor.blackColor;}];
 }
 }
 bool active(){return enabled;}
@@ -92,22 +91,41 @@ std::string loadingStatus(Runtime&r){
  if(level&&enabled){out="nativeModCount="+std::to_string(r.get<int>(level,"levelModCount"));for(const auto&load:visualLoads)out+=std::string(" ")+load.key+"="+(load.settled?"settled":load.handle?"pending":"deferred");}
  return out;
 }
-void endPhaseCounter(){[phaseLabel removeFromSuperview];phaseLabel=nil;}
-void phaseCounter(float displayed,float goal){
- if(!phaseLabel){
-  UIView *host=PMGameplayUnityView();
-  if(!host.window)throw std::runtime_error("HP phase game view unavailable");
-  phaseLabel=[[UILabel alloc] initWithFrame:CGRectMake(0,0,260,60)];
-  phaseLabel.center=CGPointMake(CGRectGetMidX(host.bounds),CGRectGetMidY(host.bounds));
-  phaseLabel.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleRightMargin|UIViewAutoresizingFlexibleTopMargin|UIViewAutoresizingFlexibleBottomMargin;
-  phaseLabel.font=[UIFont monospacedDigitSystemFontOfSize:34 weight:UIFontWeightSemibold];
-  phaseLabel.textAlignment=NSTextAlignmentCenter;phaseLabel.textColor=UIColor.whiteColor;
-  phaseLabel.shadowColor=UIColor.blackColor;phaseLabel.shadowOffset=CGSizeMake(0,1);
-  phaseLabel.userInteractionEnabled=NO;[host addSubview:phaseLabel];
+float hudLife(float actual){return counterActive?counterNumber:actual;}
+void endPhaseCounter(Runtime&r){
+ counterActive=false;
+ for(auto &item:phaseText){
+  try{P tr=target(r,item.handle);if(r.alive(tr))r.call(tr,"set_localPosition",{"UnityEngine.Vector3"},{&item.origin});}
+  catch(const std::exception&e){PMDiagnosticsWrite(e.what());}
+  release(r,item.handle);item={};
  }
- phaseLabel.text=[NSString stringWithFormat:@"HP  %g",double(displayed)];
- // A pulse also signals the transition when the old and target life coincide.
- phaseLabel.transform=CGAffineTransformMakeScale(displayed==goal?1.08:1,displayed==goal?1.08:1);
+}
+void phaseCounter(Runtime&r,float displayed,float center,float width){
+ bool first=!counterActive;counterActive=true;counterWidth=width;counterNumber=displayed;
+ try {
+  P level=target(r,levelRoot);P score=r.alive(level)?r.get<P>(level,"scoreControl"):nullptr;
+  if(r.alive(score)){
+   P fields[]={r.get<P>(score,"combo"),r.get<P>(score,"comboText")};
+   if(first && r.alive(fields[0]) && r.alive(fields[1])){
+    struct Rect{float x,y,w,h;};P tr[2],parents[2];PhaseVec geom[2];
+    P rootCanvas=r.call(r.call(fields[0],"get_canvas"),"get_rootCanvas");P canvas=r.call(rootCanvas,"get_transform");
+    auto cr=r.unbox<Rect>(r.call(canvas,"get_rect"));PhaseVec c{cr.x+cr.w*.5f,cr.y+cr.h*.5f,0};
+    auto dst=r.unbox<PhaseVec>(r.call(canvas,"TransformPoint",{"UnityEngine.Vector3"},{&c}));
+    for(int i=0;i<2;++i){tr[i]=r.call(fields[i],"get_rectTransform");parents[i]=r.call(tr[i],"get_parent");
+     auto box=r.unbox<Rect>(r.call(tr[i],"get_rect"));PhaseVec mid{box.x+box.w*.5f,box.y+box.h*.5f,0};
+     geom[i]=r.unbox<PhaseVec>(r.call(tr[i],"TransformPoint",{"UnityEngine.Vector3"},{&mid}));}
+    PhaseVec mid{(geom[0].x+geom[1].x)*.5f,(geom[0].y+geom[1].y)*.5f,(geom[0].z+geom[1].z)*.5f};
+    for(int i=0;i<2;++i){if(r.unbox<bool>(r.call(tr[i],"IsChildOf",{"UnityEngine.Transform"},{tr[1-i]})))continue;
+     auto a=r.unbox<PhaseVec>(r.call(parents[i],"InverseTransformPoint",{"UnityEngine.Vector3"},{&mid}));
+     auto b=r.unbox<PhaseVec>(r.call(parents[i],"InverseTransformPoint",{"UnityEngine.Vector3"},{&dst}));
+     auto &item=phaseText[i];item.origin=r.unbox<PhaseVec>(r.call(tr[i],"get_localPosition"));item.delta={b.x-a.x,b.y-a.y,b.z-a.z};item.handle=r.gchandle_new(tr[i],false);}
+   }
+   for(auto &item:phaseText){P tr=target(r,item.handle);if(r.alive(tr)){PhaseVec pos{item.origin.x+center*item.delta.x,item.origin.y+center*item.delta.y,item.origin.z+center*item.delta.z};r.call(tr,"set_localPosition",{"UnityEngine.Vector3"},{&pos});}}
+   if(r.alive(fields[0]))r.text(fields[0],std::to_string(int(displayed)).c_str());
+   if(r.alive(fields[1]))r.text(fields[1],"LIFE");
+  }
+  if(options.hpBackground && backgroundOwned)r.stat(r.klass("HPDisplayControl"),"set_HP",{"System.Single"},{&width});
+ }catch(const std::exception&e){if(first)PMDiagnosticsWrite(e.what());} // A missing optional visual must not cancel the song.
 }
 void changeLifeCap(Runtime&r,float cap){
  P bar=target(r,barRoot);if(r.alive(bar))r.put(bar,"maximumLife",int(std::ceil(cap)));
@@ -142,7 +160,7 @@ void barUpdate(Runtime&r,P self){
  P material=r.get<P>(self,"runtimeMaterial");if(!r.alive(material))return;
  // iOS inlines GetNormalizedLife in Update; its standalone hook alone has
  // no effect here. Reuse the exact native smoothing and shader function.
- float current=r.get<float>(self,"displayedLife"),targetLife=normalized();
+ float current=r.get<float>(self,"displayedLife"),targetLife=counterActive?counterWidth:normalized();
  float velocity=r.get<float>(self,"lifeVelocity"),smooth=r.get<float>(self,"shrinkSmoothTime"),maximum=INFINITY;
  float dt=r.unbox<float>(r.stat(r.type("UnityEngine","Time"),"get_unscaledDeltaTime"));
  float next=r.unbox<float>(r.stat(r.type("UnityEngine","Mathf"),"SmoothDamp",{"System.Single","System.Single","System.Single&","System.Single","System.Single","System.Single"},{&current,&targetLife,&velocity,&smooth,&maximum,&dt}));
@@ -168,7 +186,7 @@ void frame(Runtime&r,float hp){
  if(!enabled)return;if(hp!=life)hitPending=true;life=hp;P bar=target(r,barRoot);
  if(r.alive(bar))setEnabled(r,r.get<P>(bar,"target"),options.hpTop&&!finished);
  if(!backgroundOwned)return;
- P c=r.klass("HPDisplayControl");float ratio=normalized(),opacity=options.hpBackground&&!finished?.1f:0.f,glow=0;
+ P c=r.klass("HPDisplayControl");float ratio=counterActive?counterWidth:normalized(),opacity=options.hpBackground&&!finished?.1f:0.f,glow=0;
  Color color=ratio<=options.hpRed?Color{1,.12f,.18f,1}:ratio<=options.hpBlue?Color{.2f,.65f,1,1}:Color{1,1,1,1},clear{0,0,0,0};
  r.stat(c,"set_HP",{"System.Single"},{&ratio});r.stat(c,"set_Opacity",{"System.Single"},{&opacity});r.stat(c,"set_GlowOpacity",{"System.Single"},{&glow});
  r.stat(c,"set_MainColor",{"UnityEngine.Color"},{&color});r.stat(c,"set_CoverColor",{"UnityEngine.Color"},{&clear});
@@ -307,7 +325,7 @@ void finish(Runtime&r){
  cleanup("failure flash",[&]{destroy(r,flashRoot);});
 }
 void clear(Runtime&r){
- endPhaseCounter();
+ endPhaseCounter(r);
  finish(r);
  for(auto&load:visualLoads){cleanup("release optional visual",[&]{P operation=target(r,load.handle);if(operation)r.stat(r.type("UnityEngine.AddressableAssets","Addressables"),"ReleaseInstance",{"UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle<UnityEngine.GameObject>"},{r.object_unbox(operation)});});release(r,load.handle);load.settled=false;}
  nextVisualPoll={};

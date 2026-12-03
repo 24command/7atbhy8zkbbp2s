@@ -100,7 +100,6 @@ class SourceContracts(unittest.TestCase):
   self.assertLess(move.index('if(!guard.load())return more;'),move.index('resultPresented=true'))
   self.assertIn('resultPresented=false',hook)
   self.assertIn('for(auto c:attempt->flushPendingHolds())',result)
-  self.assertIn('!levelOverStarted&&pmhp::failureReady(r,progressControl)',hook)
   self.assertIn('levelOverStarted=true',hook)
   self.assertIn('void clearGameplayMask(Runtime&r,P progressControl)',hook)
   self.assertIn('clearGameplayMask(r,progressControl)',hook)
@@ -118,7 +117,6 @@ class SourceContracts(unittest.TestCase):
   self.assertIn('diagnosticTick(r,progressControl,source)',hook)
   progress_update=hook[hook.index('void onProgressUpdate('):hook.index('void onJudgeUpdate(')]
   self.assertIn('orig<VoidFn>(h::progressUpdate)(self,mi)',progress_update)
-  self.assertRegex(progress_update,r'if\(attempt && attempt->trackLost\(\) && !levelOverStarted && self==progress\(\)\)\s*tickGameplay')
   self.assertIn('loadingMaskCleared=false',hook)
   self.assertIn('registerOne(note)',hook)
   self.assertNotIn('registerChart(',hook)
@@ -210,12 +208,9 @@ class SourceContracts(unittest.TestCase):
   self.assertIn('pmhp::loadVisuals(R(),self)', (ROOT/"PhiMod/Sources/PMHookBackend.mm").read_text(encoding="utf-8"))
   hook=(ROOT/'PhiMod/Sources/PMHookBackend.mm').read_text(encoding='utf-8')
   self.assertIn('pmhp::barUpdate(R(),self)',hook)
-  self.assertIn('bool hpLost=attempt->options().hpEnabled&&attempt->trackLost();',hook)
-  self.assertIn('pendingAction(playing||pmhp::failing()||hpLost',hook)
   self.assertIn('attempt->acknowledgeAction(action)',hook)
   self.assertNotIn('lastTickFrame',hook)
   self.assertIn('HP failure ready; returning to SongSelector',hook)
-  self.assertIn('pmhp::finish(r)',hook)
   self.assertIn('attempt->seedTrackHP(pmchallenge::beginTrack(r,p,options.hpMax));pmhp::beginAttempt(attempt->hp())',hook)
  def test_hold_array_edit_is_scoped_and_no_android_layout(self):
   bridge=(ROOT/'PhiMod/Sources/PMIL2CPP.hpp').read_text(encoding='utf-8')
@@ -301,7 +296,7 @@ class SourceContracts(unittest.TestCase):
   sequence=['courseScoreFrozen()', 'pmhp::failureReady', 'pmhp::finishChallenge', 'levelOverStarted=true', '"LoadScene"']
   positions=[progress.index(token) for token in sequence]
   self.assertEqual(positions,sorted(positions))
-  self.assertNotIn('pendingAction',progress)
+  self.assertIn('if(course || pmhp::failing() || attempt->pendingAction',progress)
   settle=hp.split('void finishChallenge(',1)[1].split('bool failureReady(',1)[0]
   self.assertNotIn('"LevelBreak"',settle)
   fade=hp.split('bool failureReady(',1)[1].split('return readyNow;',1)[0]
@@ -397,13 +392,19 @@ public static class Marshal // TypeDefIndex: 3
    verify_sources(dump,[good.replace(',true)',',false)')])
  def test_hp_failure_exits_without_a_result_coroutine(self):
   s=(ROOT/'PhiMod/Sources/PMHookBackend.mm').read_text(encoding='utf-8')
-  section=s[s.index('}else if(action==phimod::Action::TrackLost'):s.index('void onProgressUpdate(')]
-  self.assertIn('r.string_new("SongSelector")',section)
-  self.assertIn('"LevelBreak"',section)
-  self.assertNotIn('"LevelOver"',section)
-  self.assertNotIn('"StartCoroutine"',section)
-  self.assertIn('attempt->acknowledgeAction(action)',section)
+  progress=s.split('void onProgressUpdate(',1)[1]
+  section=progress[progress.index('if(applying() && attempt->trackLost() && self==progress())'):progress.index('if(songinterruption::tick')]
+  self.assertIn('if(levelOverStarted)return;',section)
+  self.assertIn('r.string_new(course?"ChallengeModeOver":"SongSelector")',section)
+  self.assertIn('if(!pmhp::failureReady(r,self))return;',section)
   self.assertIn('guard.store(true)',section)
+  self.assertIn('return;',section.split('"LoadScene"',1)[1].split('}catch',1)[0])
+  self.assertNotIn('"LevelBreak"',section);self.assertNotIn('pmhp::finish(',section)
+  self.assertNotIn('"LevelOver"',section);self.assertNotIn('"StartCoroutine"',section)
+  hp=(ROOT/'PhiMod/Sources/PMHPLife.mm').read_text(encoding='utf8')
+  fallback=hp.split('void showFallbackFlash()',1)[1].split('bool active()',1)[0]
+  self.assertIn('animateWithDuration:phimod::deathFlashSeconds',fallback)
+  self.assertIn('fallbackFlash.backgroundColor=UIColor.blackColor',fallback)
  def test_reference_writes_use_direct_pointers_and_readback(self):
   s=(ROOT/'PhiMod/Sources/PMIL2CPP.hpp').read_text(encoding='utf-8')
   self.assertIn('field_set_value(obj,f,value);',s)

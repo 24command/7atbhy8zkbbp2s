@@ -148,7 +148,7 @@ class HeldTransitionTests(unittest.TestCase):
         self.assertEqual(TRANSITION.count(fallback),1)
         self.assertLess(TRANSITION.index(fallback),TRANSITION.index('if(!window||window.rootViewController.presentedViewController||overlay==window'))
         previous=TRANSITION.replace(fallback,'').replace('\n#import "PMSongInterruption.h"','')
-        self.assertEqual(hashlib.sha256(previous.encode()).hexdigest(),
+        self.assertEqual(hashlib.sha256(previous.removesuffix('#include "PMCoveredMovieSkip.inc"\n').encode()).hexdigest(),
                          'bece331c729f0b3d281ff8ba1a62e3d68b51dd89d05d62ab97c8c40821ecdd3e')
 
     def test_public_api_and_shared_owner(self):

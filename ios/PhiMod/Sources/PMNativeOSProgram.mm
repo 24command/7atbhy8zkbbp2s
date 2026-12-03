@@ -339,6 +339,7 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
             for(int j=0;j<challenge.optionCount;++j)[choices addObject:memberEntry(challenge.options[j])];
             row[@"choices"]=[choices copy];
         }
+        if(challenge.lockedSlotMask)row[@"lockedSlotMask"]=@(challenge.lockedSlotMask);
         if(challenge.normalDetail)row[@"normalDetail"]=@YES;
         if(challenge.ignoreSongEffects)row[@"ignoreSongEffects"]=@YES;
         if(challenge.countAttempts)row[@"countAttempts"]=@YES;
@@ -347,6 +348,7 @@ template <class Page> static int nativeChapterFlag(const Page &, long) { return 
             NSString *movie=PMOSEntryVideoPath(chapterDir,@(challenge.coveredMovie));
             if(!movie || ![[NSFileManager.defaultManager attributesOfItemAtPath:movie error:nil][NSFileType] isEqual:NSFileTypeRegular])return fail([NSString stringWithFormat:@"Missing covered launch movie: %s",challenge.coveredMovie]);
             row[@"coveredMovie"]=movie;
+            if(challenge.coveredMovieSkippable)row[@"coveredMovieSkippable"]=@YES;
         }
         if(challenge.timedHP){const auto &t=challenge.phase;
             row[@"timedHP"]=@{@"at":@(challenge.phaseAt),@"hp":@(t.hp),@"windows":@"course",

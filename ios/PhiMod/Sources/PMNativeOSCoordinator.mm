@@ -162,7 +162,12 @@ bool presentMap(Runtime &r){
 }
 void closePanel(Runtime &r){if(detailID)panel::close(r,detailID);detailID=0;detail=nil;choices=nil;selected=nil;if(!presentMap(r))leave(r,false);}
 bool rowFor(NSDictionary *e,rows::Row &out){return e&&rows::lookup(e[@"songID"],e[@"difficulty"],out,[e[@"challengeAccess"] boolValue]);}
-unsigned allowedSlots(){unsigned mask=0;for(NSDictionary *e in choices){rows::Row row;if(rowFor(e,row)&&row.slot>=0&&row.slot<4)mask|=1u<<row.slot;}return mask;}
+unsigned allowedSlots(NSArray *available){unsigned mask=0;for(NSDictionary *e in available){rows::Row row;if(rowFor(e,row)&&row.slot>=0&&row.slot<4)mask|=1u<<row.slot;}return mask;}
+// Availability wins over a cosmetic lock, including for slots shared by multiple rows.
+unsigned detailLocks(NSDictionary *card,NSArray *available){
+ unsigned requested=[card[@"lockedSlotMask"] unsignedIntValue];
+ return requested ? requested & ~allowedSlots(available) : 0;
+}
 // A stock-detail choice does not consume the authored presentation or its error.
 NSString *detailError(NSDictionary *choice,NSDictionary *card){
  return [card[@"normalDetail"] boolValue] ? nil : program.visibleBySong[choice[@"songID"]][@"presentationError"];
@@ -177,10 +182,10 @@ void openPanel(Runtime &r,NSDictionary *card){
  if(!chrome::resetDetail(r,visit)){presentMap(r);return;}
  map::present(r,mapID,false,false,false);chrome::present(r,visit,chrome::Face::Detail,false);
  panel::Speech speech{card[@"speechHeading"],card[@"caption"],[card[@"seconds"] doubleValue],card[@"waveform"]};
- detailID=panel::open(r,program.nativeChapter==8?panel::Style::c8:panel::Style::c9,chromeView.detailRoot,row.row,row.slot,speech,false,row.cover,songPresentation(first,card));
+ detailID=panel::open(r,program.nativeChapter==8?panel::Style::c8:panel::Style::c9,chromeView.detailRoot,row.row,row.slot,speech,false,row.cover,songPresentation(first,card),detailLocks(card,available));
  if(!detailID){if(!presentMap(r))leave(r,false);return;}
  detail=card;selected=first;choices=available;mode=Mode::detail;syncMapAudio(r);
- if(!chrome::present(r,visit,chrome::Face::Detail,true,allowedSlots()))closePanel(r);
+ if(!chrome::present(r,visit,chrome::Face::Detail,true,allowedSlots(choices)))closePanel(r);
 }
 bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice);
 void showDetail(Runtime &r, NSDictionary *card) {
@@ -546,7 +551,7 @@ bool playSelection(Runtime &r,NSDictionary *card,NSDictionary *choice){
    if(black){P sourceController=cutSource(*rt,Mode::mapCut);
     started=pmnativeblackplay::begin(*rt,rt->get<P>(sourceController,"cutOut"),song.info,
        coveredMovie.length || ![launchStyle[@"load"] isEqual:@"before"],
-       coveredMovie.length || [card[@"sceneTrack"] boolValue] || [card[@"countAttempts"] boolValue] || [launchStyle[@"waitReady"] boolValue],arm,finished,coveredMovie);
+       coveredMovie.length || [card[@"sceneTrack"] boolValue] || [card[@"countAttempts"] boolValue] || [launchStyle[@"waitReady"] boolValue],arm,finished,coveredMovie,[card[@"coveredMovieSkippable"] boolValue]);
    }else started=scene::play(*rt,token,song.info,arm,finished);
   });
   if(!started)finished(false);
@@ -858,7 +863,7 @@ void dispatchOwned(Runtime &r,P b){
  case chrome::Intent::Start:if(detail&&selected)playSelection(r,detail,selected);break;
  case chrome::Intent::Slot:for(NSDictionary *e in choices){rows::Row row;if(rowFor(e,row)&&row.slot==action.slot){
   NSString *displayError=detailError(e,detail);if(displayError.length){PMOSShowLoadError(displayError);break;}
-  if(panel::update(r,detailID,row.row,row.slot,row.cover,songPresentation(e,detail))){selected=e;chrome::present(r,visit,chrome::Face::Detail,true,allowedSlots());}
+  if(panel::update(r,detailID,row.row,row.slot,row.cover,songPresentation(e,detail),detailLocks(detail,choices))){selected=e;chrome::present(r,visit,chrome::Face::Detail,true,allowedSlots(choices));}
   else closePanel(r);
   break;
  }}break;

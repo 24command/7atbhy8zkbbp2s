@@ -21,7 +21,7 @@ struct Run {
  std::vector<uint32_t> roots;P info=nullptr,previousInfo=nullptr,previousBG=nullptr;
  P level=nullptr,progress=nullptr,judge=nullptr,notes=nullptr,audio=nullptr;
  P anim[2]{};float speed[2]{};bool events[2]{},judgeStopped=false;
- NSString *moviePath=nil;
+ NSString *moviePath=nil;bool movieSkippable=false;
  bool previousBGActive=false,restoreStartState=false;
  bool acquired=false,initialized=false,sampled=false,requested=false,recovering=false,closed=false,warmed=false;
  int scene=0,readyFrame=-1;double last=0,age=0;dispatch_source_t clock=nil;
@@ -110,7 +110,9 @@ void onCovered(std::shared_ptr<Run> p){
   p->age=0;
   request(p);
  };
- if(!PMPresentTransitionMedia(p->moviePath,nil,0,-1,nil,nil,ended))ended(NO);
+ BOOL accepted=p->movieSkippable ? PMPresentSkippableCoveredMovie(p->moviePath,ended) :
+     PMPresentTransitionMedia(p->moviePath,nil,0,-1,nil,nil,ended);
+ if(!accepted)ended(NO);
 }
 bool sample(Run&p){
  for(P a:p.anim)if(!p.r.alive(a)||!p.r.unbox<bool>(p.r.call(a,"get_enabled"))||!p.r.unbox<bool>(p.r.call(a,"get_isInitialized")))return false;
@@ -175,10 +177,10 @@ void tick(const std::shared_ptr<Run>&p){
  }))fail(p,@"谱面预加载失败，已停止此次开始。请导出诊断日志。");
 }
 }
-bool begin(Runtime&r,void*prefab,void*info,bool covered,bool wait,Arm arm,Finished done,NSString *coveredMoviePath){
+bool begin(Runtime&r,void*prefab,void*info,bool covered,bool wait,Arm arm,Finished done,NSString *coveredMoviePath,bool movieSkippable){
  if(!NSThread.isMainThread||current||cut::active()||!r.alive(prefab)||!info||!arm||!done)return false;
  if(coveredMoviePath&&!coveredMoviePath.isAbsolutePath)return false;
- auto p=std::make_shared<Run>(r,covered,wait,coveredMoviePath);p->arm=[arm copy];p->done=[done copy];
+ auto p=std::make_shared<Run>(r,covered,wait,coveredMoviePath);p->arm=[arm copy];p->done=[done copy];p->movieSkippable=movieSkippable;
  if(!attempt([&]{p->info=p->keep(info);}))return false;
  current=p;PMMetalShadersSetPreloadHold(true);p->last=NSProcessInfo.processInfo.systemUptime;
  p->ticket=cut::begin(r,prefab,false,false,^(cut::Ticket){onCovered(p);},^(cut::Ticket,bool ok){if(!owns(p))return;if(ok&&p->gate.finish())finish(p,true);else if(!p->recovering)fail(p,@"黑屏过渡中断，已取消此次开始。");});

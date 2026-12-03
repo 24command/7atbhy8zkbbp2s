@@ -168,11 +168,12 @@ typedef struct {
     PMOSChallengeTier tiers[PMOSMaxChallengeTiers]; /* Increasing after, starting at zero. */
     int courseCount, lifeTier; /* 3 visible songs, optional fourth; -1 follows the current chapter-local tier. */
     PMOSChallengeSong course[4];
+    unsigned lockedSlotMask; /* Optional detail icons; never chart permissions. */
     int countAttempts, normalDetail, optionCount, timedHP, ignoreSongEffects;
     PMOSChallengeSong options[PMOSMaxChallengeReplays], playAs;
     double phaseAt;
     PMOSChallengeTier phase;
-    char coveredMovie[256];
+    char coveredMovie[256]; int coveredMovieSkippable; /* opt-in; defaults to zero */
     int noPause, preview, replayCount;
     PMOSChallengeSong replaySongs[PMOSMaxChallengeReplays];
     int cueStart, cueCount;

@@ -51,6 +51,15 @@ class DetailPresentation(unittest.TestCase):
         for name in ('targetDifficulty', 'targetPosition', 'currentDifficulty', 'selectorPanel'):
             self.assertNotRegex(SOURCE, r'r\.put[^\n]*"'+name+'"')
 
+    def test_lock_replaces_only_grade_and_never_takes_input(self):
+        lock = SOURCE.split('void bindLock(',1)[1].split('void clearLocks(',1)[0]
+        for token in ('member(r,info,"difficulty")','get_fontSize','get_rect','set_raycastTarget",false','setBool(r,grade,"set_enabled",false)'):
+            self.assertIn(token, lock)
+        self.assertNotIn('member(r,info,"level")',lock)
+        self.assertIn('lock->wasEnabled',SOURCE.split('void clearLocks(',1)[1].split('void restoreAT(',1)[0])
+        for fn in ('restorePresentation','dispose'):
+            self.assertIn('clearLocks(r,v)', SOURCE.split('void '+fn+'(',1)[1].split('}',1)[0])
+
     def test_reset_before_native_update(self):
         update = SOURCE[SOURCE.index('bool update('):SOURCE.index('bool tick(')]
         self.assertLess(update.index('restorePresentation(r,v)'), update.index('bindC8(r,v'))
@@ -73,7 +82,7 @@ class DetailPresentation(unittest.TestCase):
     def test_no_gameplay_or_overlay_writes(self):
         for name in ('songsName', 'composer', 'charter', 'difficulty', 'levels', 'records', 'songInfo'):
             self.assertNotRegex(SOURCE, r'r\.put[^\n]*"'+name+'"')
-        for token in ('UIKit', 'UILabel', 'AddComponent', 'PMMetal', 'Shader', 'SaveInt', 'SaveFloat'):
+        for token in ('UIKit', 'UILabel', 'PMMetal', 'Shader', 'SaveInt', 'SaveFloat'):
             self.assertNotIn(token, SOURCE)
         self.assertIn('const char *c9[]={"titleText","composerText"}', SOURCE)
 

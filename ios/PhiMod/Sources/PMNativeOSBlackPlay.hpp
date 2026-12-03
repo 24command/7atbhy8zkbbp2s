@@ -55,10 +55,10 @@ using Arm=bool (^)(pmbridge::Runtime&,void *info);
 using Finished=void (^)(bool routed);
 // Accept only from the live native OS scene. prefab is its existing CutOut.
 // info is the actual chart. A non-nil resolved chapter movie path requires
-// successful, unskippable playback under cover before Arm revalidates info.
+// successful playback (or an explicitly permitted Skip) under cover before Arm revalidates info.
 // Movie launches always load covered and wait for every readiness gate.
 bool begin(pmbridge::Runtime&,void *prefab,void *info,bool loadCovered,bool waitReady,Arm,Finished,
-           NSString *coveredMoviePath=nil);
+           NSString *coveredMoviePath=nil,bool movieSkippable=false);
 void levelAwake(pmbridge::Runtime&,void *level);
 void levelInformationReady(pmbridge::Runtime&,void *level);
 void levelDestroyed(pmbridge::Runtime&,void *level);

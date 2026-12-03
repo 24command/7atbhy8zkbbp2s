@@ -265,16 +265,23 @@ static void stagedLaunches(void) {
     rejectsEdit("d.previewTrack=true", "once=false");
     rejectsEdit("d.edition=2;d.once=false", "requires once=true");
     accepts("local at={song=2,difficulty='AT'};challenge{id='trial',song=1,difficulty='IN',"
-      "countAttempts=true,choices={{song=1,difficulty='IN'},at},playAs=at,coveredMovie='launch.MP4',"
+      "countAttempts=true,choices={{song=1,difficulty='IN'},at},playAs=at,coveredMovie='launch.MP4',coveredMovieSkippable=true,"
       "tiers={{after=0,hp=5,perfect=0,good=-1,bad=-1,miss=-1}},"
       "timedHP={at=159,hp=300,perfect=0,good=-1,bad=-5,miss=-10,windows='course'}}",&store);
     const PMOSChallenge *c=&page.challenges[0];
     assert(c->countAttempts && c->optionCount==2 && c->options[0].song==1 && c->playAs.song==2);
     assert(c->tierCount==1 && c->tiers[0].hp==5 && c->timedHP && c->phaseAt==159 && c->phase.hp==300);
-    assert(!strcmp(c->coveredMovie,"launch.MP4") && !store.commits);
+    assert(!c->lockedSlotMask); /* omitted: stock detail */
+    assert(c->coveredMovieSkippable && !strcmp(c->coveredMovie,"launch.MP4") && !store.commits);
 }
 
 int main(void) {
+    Store store={0};
+    accepts("challenge{id='locks',song=1,tiers={{after=0,hp=5,perfect=0,good=-1,bad=-1,miss=-1}},lockedSlots={'EZ','IN','AT'}}",&store);
+    assert(page.challenges[0].lockedSlotMask==13);
+    rejects("challenge{id='bad',song=1,tiers={{after=0,hp=5,perfect=0,good=-1,bad=-1,miss=-1}},lockedSlots={'IN','IN'}}",&store,"duplicate lockedSlots");
+    rejects("challenge{id='bad',song=1,tiers={{after=0,hp=5,perfect=0,good=-1,bad=-1,miss=-1}},lockedSlots={'SP'}}",&store,"lockedSlots expects");
+    rejects("challenge{id='bad',song=1,tiers={{after=0,hp=5,perfect=0,good=-1,bad=-1,miss=-1}},lockedSlots='IN'}",&store,"must be an array");
     stagedLaunches();
     schemaAndOnceRouting(); schemaErrors(); previewScene(); keyAndScreenBounds();
     transitionAndMovieConflicts(); callbacksAndLegacy();
