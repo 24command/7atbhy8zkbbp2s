@@ -23,7 +23,7 @@ face_suite="org.phimod.test.face.$(basename "$OUT")"
 # Compile the C VM once for both the portable and Foundation host suites.
 (
   cd "$OUT"
-  trap 'rm -f ./*.o ./chaptercover ./chapterlife ./c8waveform ./nativemap ./mapflash' EXIT
+  trap 'rm -f ./*.o ./chaptercover ./chapterexit ./chapterlife ./c8waveform ./nativemap ./mapflash' EXIT
   clang -std=c99 -O2 -c "$ROOT"/PhiMod/Vendor/lua54/*.c "$ROOT/PhiMod/Core/PMChapterVM.c"
   clang -std=c99 -O2 "$ROOT/tests/PMChapterVMTest.c" ./*.o -o chaptervm
   ./chaptervm
