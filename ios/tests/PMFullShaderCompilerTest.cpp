@@ -23,6 +23,9 @@ int main(int argc,char**argv){
  // independently animated color/scalar values, reused across short beat ranges.
  auto repeated=fixture("rpe-shared-material","// package shader\n#version 100\nprecision mediump float;\nvarying vec2 uv;uniform sampler2D screenTexture;uniform vec4 tint; // %0.25,0.5,0.75,1%\nuniform float cut; // %0.6%\nvoid main(){gl_FragColor=texture2D(screenTexture,uv).g<cut?tint:vec4(1.0);}");
  auto first=pmfullshader::defaults(repeated),second=first;
+ assert(first.size()==48); // viewport(float2), tint(float4), cut(float); MSL tail padding
+ auto tone=fixture("two-tone-layout","uniform vec4 dark;uniform vec4 light;uniform float cut;varying vec2 uv;void main(){gl_FragColor=uv.y<cut?dark:light;}");
+ assert(pmfullshader::defaults(tone).size()==64);
  for(const auto &u:repeated.uniforms)if(u.name=="tint"){assert(u.rows==4 && u.defaults[2]==.75f);pmfullshader::put(second,u,2,.125f);}
  assert(first!=second && first==pmfullshader::defaults(repeated));
  auto coords=fixture("coordinates","uniform sampler2D screenTexture; varying vec2 uv; void main(){gl_FragColor=texture2D(screenTexture,uv)+vec4(uv,gl_FragCoord.y*0.001,0.0);}");

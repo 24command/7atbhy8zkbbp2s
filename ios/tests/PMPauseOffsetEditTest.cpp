@@ -27,10 +27,14 @@ int main() {
     assert(saved.empty()); a.flush(1.36,false,write); a.flush(2.,true,write);
     assert(saved==std::vector<int>{100});
     // Last drag and immediate resume/retry/exit must not wait for quiet time.
-    assert(a.sample(-123,3)); a.flush(3,true,write); assert(saved.back()==-80);
-    assert(!a.sample(-81,4)); assert(!a.sample(std::numeric_limits<float>::quiet_NaN(),4));
-    assert(a.sample(a.value+1,5)); assert(a.value==-79);
-    assert(a.sample(999,6)); assert(!a.sample(a.value+1,7));
+    assert(a.sample(-999,3)); a.flush(3,true,write); assert(saved.back()==-500);
+    assert(!a.sample(a.value-1,4)); // minus at the lower endpoint
+    assert(!a.sample(std::numeric_limits<float>::quiet_NaN(),4));
+    assert(a.sample(a.value+1,5)); assert(a.value==-499);
+    assert(a.sample(999,6)); assert(a.value==500 && !a.sample(a.value+1,7));
+    assert(a.sample(a.value-1,7)); assert(a.value==499);
+    assert(a.sample(-499.5f,7)); assert(a.value==-500);
+    assert(a.sample(499.5f,7)); assert(a.value==500);
     assert(a.sample(0,8)); a.flush(8,true,write); assert(saved.back()==0);
     // A failed write can have mutated the process preferences. Even a return
     // to the last durable value must synchronize, without repeated frame IO.

@@ -39,6 +39,20 @@ class PauseOffsetRuntime(unittest.TestCase):
         self.assertIn('SetValueWithoutNotify',source)
         self.assertNotIn('ChangeOffset',source)
 
+    def test_legacy_slider_configured_while_cold(self):
+        source=(SRC/'PMPauseOffset.mm').read_text(encoding='utf8')
+        bind=source.split('void bind(',1)[1].split('void tick(',1)[0]
+        cold=bind.index('"get_activeSelf"')
+        listeners=bind.index('!r.count(calls)')
+        self.assertLess(cold,listeners)
+        for prop in ('minValue','maxValue','wholeNumbers'):
+            setter=bind.index('r.call(slider,"set_'+prop+'"')
+            self.assertLess(listeners,setter)
+            self.assertLess(setter,bind.index('r.call(slider,"get_'+prop+'"'))
+        tick=source.split('void tick(',1)[1].split('void close(',1)[0]
+        self.assertLess(tick.index('PMChartOffsetMilliseconds(row.key)'),tick.index('render(true)'))
+        self.assertLess(tick.index('render(true)'),tick.index('active(row.get(Root),true)'))
+
     def test_hook_and_exit_boundaries(self):
         hook=(SRC/'PMHookBackend.mm').read_text(encoding='utf8')
         for entry in ('void onAwake(', 'void onDestroy('):

@@ -92,7 +92,7 @@ void render(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable){
      auto track=e.tracks.find(uniform.name);if(track==e.tracks.end())continue;
      for(unsigned channel=0;channel<std::min(4u,uniform.rows*uniform.columns*uniform.arrayCount);++channel)pmfullshader::put(bytes,uniform,channel,pmshader::sample(track->second[channel],now,channel<uniform.defaults.size()?uniform.defaults[channel]:0));
     }
-    if(bytes.size()<=4096)[encoder setFragmentBytes:bytes.data() length:bytes.size() atIndex:0];
+    if(bytes.size()<4096)[encoder setFragmentBytes:bytes.data() length:bytes.size() atIndex:0];
     else{auto&uniformBuffer=scratch->uniformBuffers[e.index];if(!uniformBuffer||uniformBuffer.length<bytes.size())uniformBuffer=[device newBufferWithLength:bytes.size() options:MTLResourceStorageModeShared];if(!uniformBuffer){[encoder endEncoding];return;}memcpy(uniformBuffer.contents,bytes.data(),bytes.size());[encoder setFragmentBuffer:uniformBuffer offset:0 atIndex:0];}
     [encoder setFragmentSamplerState:current->sampler atIndex:0];
    }else [encoder setFragmentBytes:&params length:sizeof(params) atIndex:0];[encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];[encoder endEncoding];input=output;
@@ -195,9 +195,9 @@ void PMMetalShadersLoad(NSString*folder){
  NSData *meta=bytes && bytes<=65536 ? [NSData dataWithContentsOfFile:mp] : nil;
  id flags=meta ? [NSJSONSerialization JSONObjectWithData:meta options:0 error:nil] : nil;
  bool hasNoiseSkin=[flags isKindOfClass:NSDictionary.class] && [flags[@"rpenNoiseSkin"] isEqual:@YES];
- // 30.22/older imports have no skin flag. Inspect packaged directories only;
+ // Older converted exports can contain a false flag even with a preserved source.
  // the authoritative per-layer binding is validated off the main thread.
- if((![flags isKindOfClass:NSDictionary.class] || !flags[@"rpenNoiseSkin"]) &&
+ if(!hasNoiseSkin &&
     [NSFileManager.defaultManager fileExistsAtPath:[folder stringByAppendingPathComponent:@"source.rpe.json"]]) {
   NSString *skins=[folder stringByAppendingPathComponent:@"shader"];
   for(NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:skins error:nil]){
@@ -207,10 +207,22 @@ void PMMetalShadersLoad(NSString*folder){
  if(!hasEffects && !hasNoiseSkin)return;
  try{
   device=MTLCreateSystemDefaultDevice();if(!device){report(@"Shader unavailable: Metal device missing");return;}
-  for(UIScene*scene in UIApplication.sharedApplication.connectedScenes)if([scene isKindOfClass:UIWindowScene.class])for(UIWindow*window in ((UIWindowScene*)scene).windows){CAMetalLayer*layer=findMetal(window.layer);if(layer&&layer.device==device){gameLayer=layer;break;}}
-  // 4.0.4 also ships with the legacy UnityAppController (no UIWindowScene).
-  if(!gameLayer){UIView *view=PMGameplayUnityView();CAMetalLayer *layer=view.window ? findMetal(view.layer) : nil;
-   if(layer && layer.device==device)gameLayer=layer;}
+  // Prefer Unity's view. A selector/video/overlay in another window may
+  // have a CAMetalLayer on exactly the same device but never present this song.
+  UIView *view=PMGameplayUnityView();CAMetalLayer *layer=view.window ? findMetal(view.layer) : nil;
+  if(layer && layer.device==device)gameLayer=layer;
+  if(!gameLayer){
+   CAMetalLayer *candidate=nil;bool ambiguous=false;
+   for(UIScene *scene in UIApplication.sharedApplication.connectedScenes){
+    if(![scene isKindOfClass:UIWindowScene.class] || scene.activationState==UISceneActivationStateUnattached)continue;
+    for(UIWindow *window in ((UIWindowScene*)scene).windows){
+     if(window.hidden || window.windowLevel!=UIWindowLevelNormal)continue;
+     CAMetalLayer *l=findMetal(window.rootViewController.viewIfLoaded.layer);
+     if(l && l.device==device){if(candidate && candidate!=l)ambiguous=true;candidate=l;}
+    }
+   }
+   if(!ambiguous)gameLayer=candidate;
+  }
   if(!gameLayer){report(@"Shader unavailable: game CAMetalLayer not found");return;}
   savedFramebufferOnly=gameLayer.framebufferOnly;gameLayer.framebufferOnly=NO;install();
   if(hasNoiseSkin)PMHUDNoiseBegin(folder,gameLayer);

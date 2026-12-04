@@ -2,7 +2,7 @@
 #include "glslang/Public/ShaderLang.h"
 #include "glslang/Public/ResourceLimits.h"
 #include "SPIRV/GlslangToSpv.h"
-#include "spirv_msl.hpp"
+#include "../Core/PMMetalBlockCompiler.hpp"
 #include <algorithm>
 #include <mutex>
 #include <regex>
@@ -90,7 +90,7 @@ Fragment compileFragment(const std::string &file, const std::string &source) {
     glslang::SpvOptions opts;
     opts.disableOptimizer = true;
     glslang::GlslangToSpv(*link.getIntermediate(EShLangFragment), words, &opts);
-    spirv_cross::CompilerMSL c(std::move(words));
+    PMMetalBlockCompiler c(std::move(words));
     auto r = c.get_shader_resources();
     if (!r.storage_buffers.empty() || !r.storage_images.empty() || !r.separate_images.empty() ||
         !r.separate_samplers.empty() || !r.push_constant_buffers.empty() || !r.subpass_inputs.empty() ||
@@ -103,9 +103,6 @@ Fragment compileFragment(const std::string &file, const std::string &source) {
     p.entry = "pmSkinFragment";
     for (auto &block : r.uniform_buffers) {
         auto &t = c.get_type(block.base_type_id);
-        p.uniformBytes = c.get_declared_struct_size(t);
-        if (p.uniformBytes > 4096)
-            throw Error(file + ": uniform block exceeds inline Metal limit");
         bind(c, block, 0, false);
         for (unsigned i = 0; i < t.member_types.size(); ++i) {
             auto &m = c.get_type(t.member_types[i]);
@@ -154,6 +151,12 @@ vertex PMSkinVertex pmSkinVertex(uint i [[vertex_id]]) {
     return {float4(p,0,1),float2(p.x*.5f+.5f,.5f-p.y*.5f)};
 }
 )MSL";
+    // Query after compile(): the MSL backend has now chosen physical packing.
+    if (!r.uniform_buffers.empty()) {
+        p.uniformBytes = c.get_declared_struct_size_msl(c.get_type(r.uniform_buffers.front().base_type_id));
+        if (p.uniformBytes >= 4096) // setFragmentBytes is for single-use data smaller than 4 KiB
+            throw Error(file + ": uniform block too large for inline Metal bytes");
+    }
     if (p.msl.find("discard_fragment") != p.msl.npos || p.msl.find("[[sample_mask]]") != p.msl.npos)
         throw Error(file + ": partial coverage unsupported");
     p.discards = false;

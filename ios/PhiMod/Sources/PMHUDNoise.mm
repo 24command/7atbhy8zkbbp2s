@@ -79,6 +79,11 @@ void PMHUDNoiseBegin(NSString *folder,CAMetalLayer *layer){
         std::atomic_store(&s->feed,f);update(s);
     });
 }
+PMNoiseView PMHUDNoiseFallbackView(){
+    auto s=std::atomic_load(&route);if(!s)return {0,0,0,0};
+    CGSize z=s->layer.drawableSize;if(!(z.width>0&&z.height>0))return {0,0,0,0};
+    double w=std::min(1.,(16./9.)*z.height/z.width);return {(1-w)*.5,0,w,1};
+}
 void PMHUDNoiseView(PMNoiseView view){if(auto s=std::atomic_load(&route)){s->view=view;update(s);}}
 void PMHUDNoiseTick(double now,bool playing,bool flipX,PMNoiseView view,const std::vector<pmnoise::DownTouch>&down){
     auto s=std::atomic_load(&route);if(!s||!s->live)return;
@@ -97,7 +102,13 @@ void PMHUDNoiseRender(id<MTLCommandBuffer> cb,id<CAMetalDrawable> drawable){
     auto f=std::atomic_load(&s->feed);auto shot=f?f->latest():nullptr;
     if(!shot||shot->viewport!=pmnoise::gpu::Size{layout->rect.width,layout->rect.height}||shot->layers.size()!=f->skins().size())return;
     @try {try {
-        if(encodePresenter(p->presenter,cb,tex,layout->rect,shot->presenterFrames) && s->first.exchange(false))message(@"RPEN final HUD: encoded first frame before extra.json");
+        if(encodePresenter(p->presenter,cb,tex,layout->rect,shot->presenterFrames) && s->first.exchange(false)){
+            message(@"RPEN final HUD: encoded first frame before extra.json");
+            [cb addCompletedHandler:^(id<MTLCommandBuffer> done){
+                if(done.error)message([NSString stringWithFormat:@"RPEN first frame failed on GPU: %@",done.error]);
+                else message(@"RPEN first frame completed on GPU");
+            }];
+        }
     }catch(const std::exception &e){s->live=false;message([NSString stringWithFormat:@"RPEN final HUD disabled for this song: %s",e.what()]);}}
     @catch(NSException *e){s->live=false;message([@"RPEN final HUD disabled: " stringByAppendingString:e.reason?:@"Metal exception"]);}
 }

@@ -9,6 +9,7 @@ void PMHUDNoiseBegin(NSString *folder, CAMetalLayer *layer);
 void PMHUDNoiseClear();
 bool PMHUDNoiseTracking();
 bool PMHUDNoisePreparing();
+PMNoiseView PMHUDNoiseFallbackView();
 void PMHUDNoiseView(PMNoiseView view);
 void PMHUDNoiseTick(double chartSeconds, bool playing, bool flipX, PMNoiseView view,
                     const std::vector<pmnoise::DownTouch>& touches);

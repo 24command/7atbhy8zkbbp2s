@@ -35,13 +35,14 @@ static float scalar(const std::vector<uint8_t> &b, const Draw &d, std::string na
 int main() {
     try {
         Spec s;
-        s.mask = {.125, .125};
         std::ifstream cfg("graph.spec");
         std::string op, n, v;
         double x, y;
         int lin;
         while (cfg >> op) {
-            if (op == "target") {
+            if (op == "mask") {
+                cfg >> s.mask.x >> s.mask.y;
+            } else if (op == "target") {
                 cfg >> n >> x >> y >> v >> lin;
                 s.targets[n] = {{x, y},
                                 v == "r8"    ? Format::R8
@@ -84,6 +85,20 @@ int main() {
                 sizes.emplace_back(50 + i, 90 + i);
             }
             auto bytes = uniforms(g, d, frame, {800, 640}, {200, 160}, {100, 80}, sizes);
+            const auto &file = s.passes[&d - g.draws.data()].shader;
+            // Generated Metal struct sizes, not the offset just past the last scalar.
+            const std::map<std::string, size_t> abi{{"composeActive.glsl", 16}, {"disabled.glsl", 48},
+                {"ready.glsl", 24}, {"touchMask.glsl", 544}, {"main.glsl", 624}};
+            if (auto it = abi.find(file); it != abi.end()) assert(bytes.size() == it->second);
+            if (file == "disabled.glsl") {
+                assert(scalar(bytes, d, "outlineColor") == 1.f && scalar(bytes, d, "disabledFillOpacity") == .4f);
+                assert(g.parameters.at("outlineColor")[1] == .33018857);
+            }
+            for (size_t i = 0; i < d.bindings.size(); ++i) {
+                const auto &name = d.shader->slots[i];
+                if (name == "blockMask") assert(d.bindings[i].kind == Binding::Mask);
+                if (name == "screenTexture") assert(d.bindings[i].kind == Binding::Screen);
+            }
             if (d.constants.count("passWeight"))
                 assert(scalar(bytes, d, "passWeight") == float(d.constants.at("passWeight")[0]));
             if (d.shader == g.draws.back().shader) {
@@ -101,6 +116,15 @@ int main() {
             png[29] ^= 1;
             fails([&] { decodeImage(png, {}); });
         }
+        // Last float at offset 4080 fits in 4084 SPIR-V bytes, but rounds up to
+        // exactly 4096 in the emitted MSL struct. Never inline it.
+        std::string many;
+        for (int i = 0; i < 254; ++i) many += "uniform vec4 a" + std::to_string(i) + ";\n";
+        auto wide = [&](std::string more) {
+            return compileFragment("wide.glsl", many + more + "uniform float tail; void main(){gl_FragColor=a0*tail;}");
+        };
+        assert(wide("").program.uniformBytes == 4080);
+        fails([&] { wide("uniform vec4 more;"); });
         auto sample = [](const std::string &) {
             return std::string("varying vec2 uv;uniform sampler2D alpha;uniform sampler2D beta;void "
                                "main(){gl_FragColor=texture2D(alpha,uv)+texture2D(beta,uv);}");

@@ -140,6 +140,7 @@ std::optional<Point> world(const DownTouch &t, float aspect, const Projection *m
 struct Job {
     uint64_t epoch;
     double clock;
+    bool flipX;
     gpu::Size size;
     std::optional<Projection> camera;
     std::vector<std::vector<Zone>> zones;
@@ -307,6 +308,14 @@ struct FrameFeed::State {
                     if (!mask || !entry.matches(zones)) {
                         auto fresh = std::make_shared<Mask>();
                         rasterize(zones, aspect, int(w), int(h), j.camera ? &*j.camera : nullptr, scratch, *fresh);
+                        // Touch hit-testing unmirrors displayed UV. Present the same
+                        // discrete mask in displayed order, after any camera projection.
+                        if (j.flipX)
+                            for (unsigned y = 0; y < h; ++y) {
+                                auto row = fresh->rgba.data() + size_t(y) * w * 4;
+                                for (unsigned x = 0; x < w / 2; ++x)
+                                    std::swap_ranges(row + 4*x, row + 4*x + 4, row + 4*(w-1-x));
+                            }
                         mask = std::move(fresh);
                         entry.zones = std::move(zones);
                         entry.bytes = mask;
@@ -395,6 +404,7 @@ void FrameFeed::tick(double t, int w, int h, const std::vector<DownTouch> &down,
     auto job = std::make_unique<Job>();
     job->clock = t;
     job->size = size;
+    job->flipX = flipX;
     if (camera)
         job->camera = *camera;
     float aspect = float(w) / h;

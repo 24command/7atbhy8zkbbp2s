@@ -2,7 +2,7 @@
 #include "glslang/Public/ShaderLang.h"
 #include "glslang/Public/ResourceLimits.h"
 #include "SPIRV/GlslangToSpv.h"
-#include "spirv_msl.hpp"
+#include "PMMetalBlockCompiler.hpp"
 #include <mutex>
 #include <regex>
 #include <sstream>
@@ -61,7 +61,7 @@ Program compile(const std::string&source){
  if(!linked.link(messages)||!linked.mapIO())throw std::runtime_error(std::string("GLSL link: ")+linked.getInfoLog());
  std::vector<unsigned>spirv;glslang::SpvOptions options;options.disableOptimizer=true;
  glslang::GlslangToSpv(*linked.getIntermediate(EShLangFragment),spirv,&options);
- spirv_cross::CompilerMSL compiler(std::move(spirv));auto resources=compiler.get_shader_resources();
+ PMMetalBlockCompiler compiler(std::move(spirv));auto resources=compiler.get_shader_resources();
  if(!resources.storage_buffers.empty()||!resources.storage_images.empty()||!resources.push_constant_buffers.empty())throw std::runtime_error("Shader storage resources are not provided by RPE");
  Program result;result.entry="pmFullFragment";
  for(auto&r:resources.uniform_buffers){
@@ -86,6 +86,11 @@ Program compile(const std::string&source){
  for(auto&r:resources.sampled_images){if(compiler.get_name(r.id)!="screenTexture")throw std::runtime_error("RPE has no binding for sampler: "+compiler.get_name(r.id));spirv_cross::MSLResourceBinding binding{};binding.stage=spv::ExecutionModelFragment;binding.desc_set=compiler.get_decoration(r.id,spv::DecorationDescriptorSet);binding.binding=compiler.get_decoration(r.id,spv::DecorationBinding);binding.msl_texture=0;binding.msl_sampler=0;compiler.add_msl_resource_binding(binding);}
  auto msl=compiler.get_msl_options();msl.platform=spirv_cross::CompilerMSL::Options::iOS;msl.set_msl_version(2,3);compiler.set_msl_options(msl);
  compiler.rename_entry_point("main",result.entry,spv::ExecutionModelFragment);result.msl=compiler.compile()+vertexSource();
+ if(!resources.uniform_buffers.empty()){
+  auto&type=compiler.get_type(resources.uniform_buffers.front().base_type_id);
+  result.uniformBytes=std::max(result.uniformBytes,size_t(compiler.get_declared_struct_size_msl(type)));
+  if(result.uniformBytes>65536)throw std::runtime_error("Metal shader uniforms exceed 64 KiB");
+ }
  // Inspect generated MSL (after macros/helpers), not raw GLSL substring guesses.
  // Discard and output coverage masks both require preserving untouched pixels.
  result.discards=result.msl.find("discard_fragment")!=std::string::npos||result.msl.find("demote_to_helper")!=std::string::npos||result.msl.find("sample_mask")!=std::string::npos;

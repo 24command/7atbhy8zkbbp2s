@@ -22,6 +22,8 @@ int main() {
     r.cache = r.info; // native Update latches, then nowTime = audioTime - _offset
     apply(-23,true); assert(r.cache == clock.base-.023f && r.info == r.cache);
     int writes = r.writes; apply(-23,true); assert(writes == r.writes);
+    apply(-500,true); assert(r.info == clock.base-.5f && r.cache == r.info);
+    apply(500,true); assert(r.info == clock.base+.5f && r.cache == r.info);
     apply(0,true); assert(r.cache == clock.base && r.info == clock.base);
     NativeFields other{-0.2f}; pmchartoffset::Clock{other.info}.apply(other,1,2,0,false);
     assert(!other.writes && other.cache == -100.f);

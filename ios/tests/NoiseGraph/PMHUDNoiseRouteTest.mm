@@ -2,6 +2,7 @@
 #import "../../PhiMod/Sources/PMDiagnostics.h"
 #include "PMPresenterSmoke.hpp"
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 
@@ -26,7 +27,10 @@ int main(int argc,char **argv){@autoreleasepool{try{
     auto queue=[device newCommandQueue];NSString *root=[NSString stringWithUTF8String:argv[1]];
     auto limit=std::chrono::steady_clock::now()+std::chrono::seconds(40);
     PMHUDNoiseBegin(root,d.layer);PMHUDNoiseClear(); // supersede an in-flight load
-    PMHUDNoiseBegin(root,d.layer);PMNoiseView v{double(X)/W,double(H-Y-h)/H,double(w)/W,double(h)/H};PMHUDNoiseView(v);
+    PMHUDNoiseBegin(root,d.layer);
+    auto fallback=PMHUDNoiseFallbackView();double cap=std::min(1.,(16./9.)*H/W);
+    if(std::abs(fallback.w-cap)>1e-8||std::abs(fallback.x-(1-cap)/2)>1e-8||fallback.h!=1)throw std::runtime_error("missing-camera fitted view");
+    PMNoiseView v{double(X)/W,double(H-Y-h)/H,double(w)/W,double(h)/H};PMHUDNoiseView(v);
     while(PMHUDNoisePreparing() && std::chrono::steady_clock::now()<limit)pump();
     if(PMHUDNoisePreparing()||!PMHUDNoiseTracking())throw std::runtime_error("cold load did not initialize correctly");
     std::array<Pixel,W*H> base{},out{};for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){auto c=(x==hudX&&y==hudY)?hud(0):scene(0,x,y);std::swap(c[0],c[2]);base[y*W+x]=c;}

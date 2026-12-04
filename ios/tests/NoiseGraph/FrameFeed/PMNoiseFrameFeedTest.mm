@@ -1,5 +1,6 @@
 #import "PMNoiseFrameFeed.hpp"
 #include <cassert>
+#include <cstring>
 using namespace pmnoise;
 namespace {
 template <class Predicate> void wait(Predicate ready) {
@@ -24,9 +25,49 @@ void put(NSString *path, id json) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:json options:0 error:nullptr];
     assert([data writeToFile:path atomically:YES]);
 }
+// Optional local ZIP, staged by run_noise_graph.py. No bundled file fallback.
+void connec(NSString *root) {
+    auto feed = load(root);
+    assert(feed->skins().size() == 1 && !feed->needsProjection());
+    const auto &skin = feed->skins()[0];
+    assert(skin.graph.draws.size() == 14 && skin.graph.targets.size() == 7);
+    assert(skin.graph.parameters.at("outlineColor")[1] == .33018857); // not the white editor preset
+    for (const auto &draw : skin.graph.draws)
+        for (const auto &b : draw.bindings)
+            if (b.kind == gpu::Binding::Asset) assert(!skin.readImage(b.name).empty());
+    auto sample = [&](double t, bool flip) {
+        feed->tick(t, 1920, 1080, {}, nullptr, flip);
+        std::shared_ptr<const FeedSnapshot> shot;
+        wait([&] { shot = feed->latest(); return shot && shot->chartSeconds == t; });
+        assert(shot->layers.size() == 1 && shot->presenterFrames.size() == 1);
+        assert(shot->layers[0].frame.time == t && shot->layers[0].frame.touches.empty());
+        return shot;
+    };
+    auto intro = sample(0, false), visible = sample(2, false), mirrored = sample(2, true);
+    const auto &mask = visible->layers[0].mask;
+    assert(mask.width == 240 && mask.height == 135);
+    unsigned lit = 0, asymmetric = 0;
+    for (int y = 0; y < mask.height; ++y)
+        for (int x = 0; x < mask.width; ++x) {
+            auto i = 4 * (y * mask.width + x), j = 4 * (y * mask.width + mask.width - 1 - x);
+            assert(!intro->layers[0].mask.rgba[i]);
+            assert(mask.rgba[i] == 0 || mask.rgba[i] == 4);
+            assert(!std::memcmp(&mirrored->layers[0].mask.rgba[j], &mask.rgba[i], 4));
+            lit += mask.rgba[i] == 4;
+            asymmetric += mask.rgba[i] != mask.rgba[j];
+        }
+    assert(lit == 5828 && asymmetric); // offline ConneC point/geometry reference at 2 s
+    feed->teardown();
+    puts("PASS installed ConneC: defaults, 14 draws and exact intro/disabled/mirrored masks");
+}
+
 }
 int main(int argc, char **argv) {
     @autoreleasepool {
+        if (argc == 3 && !std::strcmp(argv[1], "--connec")) {
+            connec([NSString stringWithUTF8String:argv[2]]);
+            return 0;
+        }
         assert(argc == 2);
         auto fm = NSFileManager.defaultManager;
         NSString *fixture = [NSString stringWithUTF8String:argv[1]];
@@ -114,6 +155,7 @@ int main(int argc, char **argv) {
         assert(rewind->layers[0].frame.touches.empty()); // backward clears latch
         auto mirrored = sample(.5, {{9, .8, .5}}, 16, true);
         assert(mirrored->layers[0].frame.touches[0][0] == .8); // hit mirrored; output displayed UV
+        assert(mirrored->layers[0].mask.rgba[0] == 0 && mirrored->layers[0].mask.rgba[7 * 4] == 1);
         auto resized = sample(.75, {{9, .2, .5}}, 32, true);
         assert(resized->layers[0].frame.touches.empty() && resized->layers[0].mask.width == 16);
         feed->invalidate();

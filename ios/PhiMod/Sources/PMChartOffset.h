@@ -8,7 +8,7 @@ FOUNDATION_EXPORT NSString * _Nullable PMChartOffsetActiveKey(void * _Nullable p
 FOUNDATION_EXPORT NSString * _Nullable PMChartOffsetKey(NSString * _Nullable songsID, NSString * _Nullable chartAddressableKey);
 FOUNDATION_EXPORT NSString * _Nullable PMChartOffsetInstalledKey(NSString * _Nullable chartID);
 FOUNDATION_EXPORT NSInteger PMChartOffsetMilliseconds(NSString * _Nullable key);
-// Stock 4.0.4 level10 OffsetSettingSlider range; +ms makes the chart later.
+// Per-chart pause adjustment in whole milliseconds; +ms makes the chart later.
 #import "PMChartOffsetLimits.h"
 // Zero removes the override. Setters are main-thread only; NO on invalid input.
 FOUNDATION_EXPORT BOOL PMSetChartOffsetMilliseconds(NSString * _Nullable key, NSInteger ms);

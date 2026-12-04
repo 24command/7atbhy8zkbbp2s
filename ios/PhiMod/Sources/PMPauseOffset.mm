@@ -126,7 +126,14 @@ void bind(Runtime &r,P pc,Allowed allowed) {
             P calls=r.get<P>(r.get<P>(event,"m_PersistentCalls"),"m_Calls");
             require(calls && !r.count(calls),"Pause offset rejects donor with persistent listeners");
         }
+        // 30.23/30.24 ship the inactive pause clone with the stock -80/+120 range.
+        // Only configure this listener-free clone, before restoring the chart value.
         P slider=row.get(Slider);
+        float minMS=PMChartOffsetMinMS, maxMS=PMChartOffsetMaxMS;
+        bool whole=true;
+        r.call(slider,"set_minValue",{"System.Single"},{&minMS});
+        r.call(slider,"set_maxValue",{"System.Single"},{&maxMS});
+        r.call(slider,"set_wholeNumbers",{"System.Boolean"},{&whole});
         require(r.unbox<bool>(r.call(slider,"get_wholeNumbers")) &&
                 r.unbox<float>(r.call(slider,"get_minValue"))==PMChartOffsetMinMS &&
                 r.unbox<float>(r.call(slider,"get_maxValue"))==PMChartOffsetMaxMS,"Pause offset slider range mismatch");

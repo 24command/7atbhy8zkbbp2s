@@ -1,6 +1,8 @@
 """Run against a local NoiseField directory or chart zip; no download or publication.
 Windows: run in an MSVC developer shell, supply --libs <release cmake build>.
 Any host: --exe <already built PMNoiseGraphTest>. Temp files stay in the checkout.
+macOS: add --feed-exe <pmnoise-frame-feed> with the local ConneC ZIP to also
+exercise loadInstalled/FrameFeed with chart.json staged as source.rpe.json.
 """
 import argparse
 import json
@@ -18,7 +20,10 @@ parser.add_argument('fixture', type=Path, nargs='+')
 group = parser.add_mutually_exclusive_group(required=True)
 group.add_argument('--libs', type=Path)
 group.add_argument('--exe', type=Path)
+parser.add_argument('--feed-exe', type=Path, help='optional macOS installed ConneC ZIP probe')
 args = parser.parse_args()
+if args.feed_exe and not all(f.is_file() for f in args.fixture):
+    parser.error('--feed-exe requires a local ConneC ZIP')
 with TemporaryDirectory(prefix='pmnoise-', dir=here) as folder:
     tmp = Path(folder)
     if args.libs:
@@ -40,6 +45,12 @@ with TemporaryDirectory(prefix='pmnoise-', dir=here) as folder:
             with ZipFile(fixture) as z:
                 roots = [p[:-len('config.json')] for p in z.namelist() if p.endswith('shader/NoiseField/config.json')]
                 root, = roots
+                if args.feed_exe:
+                    song = work / 'song'
+                    work = song / 'shader' / 'NoiseField'
+                    work.mkdir(parents=True)
+                    chart = root[:-len('shader/NoiseField/')] + 'chart.json'
+                    (song/'source.rpe.json').write_bytes(z.read(chart))
                 for name in z.namelist():
                     if name.startswith(root) and not name.endswith('/'):
                         path = (work / name[len(root):]).resolve()
@@ -49,13 +60,17 @@ with TemporaryDirectory(prefix='pmnoise-', dir=here) as folder:
         else:
             import shutil
             shutil.copytree(fixture, work, dirs_exist_ok=True)
-        config = json.loads((work/'config.json').read_bytes()); lines = []
+        config = json.loads((work/'config.json').read_bytes())
+        mask = config.get('blockMask', {})
+        lines = [f"mask {mask.get('scaleX', 1)} {mask.get('scaleY', 1)}"]
         for k,t in config['targets'].items():
             lines.append(f"target {k} {t['scaleX']} {t['scaleY']} {t['format']} {int(t.get('filter')=='linear')}")
         for p in config['passes']:
             lines.append(f"pass {p['shader']} {p['output']}")
             lines.extend(f'in {k} {v}' for k,v in p.get('inputs',{}).items())
             lines.extend(f'constant {k} {v}' for k,v in p.get('constants',{}).items())
+        if args.feed_exe:
+            subprocess.run([args.feed_exe.resolve(), '--connec', song], check=True)
         (work/'graph.spec').write_text('\n'.join(lines),'ascii')
         subprocess.run([exe],cwd=work,check=True)
         # Independently decoded (System.Drawing), in reference upload row order.

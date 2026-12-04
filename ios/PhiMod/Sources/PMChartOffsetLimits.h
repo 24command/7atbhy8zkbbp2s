@@ -1,2 +1,2 @@
 #pragma once
-enum { PMChartOffsetMinMS = -80, PMChartOffsetMaxMS = 120 };
+enum { PMChartOffsetMinMS = -500, PMChartOffsetMaxMS = 500 };
