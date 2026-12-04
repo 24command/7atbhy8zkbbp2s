@@ -41,3 +41,41 @@ if(APPLE)
   target_link_libraries(pmnoise-layer-contract PRIVATE pmnoisegraph pmnoise_test_miniz "-framework Foundation" "-framework Metal")
   add_test(NAME pmnoise-layer-contract COMMAND pmnoise-layer-contract ${CMAKE_CURRENT_LIST_DIR}/fixture)
 endif()
+# The workflow and test_metal_offscreen.sh explicitly select pmnoise-metal-pixels
+# by target AND anchored CTest regex. Fixtures make the companion checks visible
+# to both invocations without renaming or replacing the original graph test.
+enable_testing()
+set(presenter_fixture "${CMAKE_CURRENT_LIST_DIR}/presenter-fixture")
+add_executable(pmnoise-presenter-portable PMPresenterPortableTest.cpp)
+target_link_libraries(pmnoise-presenter-portable PRIVATE pmnoisegraph)
+add_test(NAME pmnoise-presenter-portable COMMAND pmnoise-presenter-portable "${presenter_fixture}")
+if(APPLE)
+  add_executable(pmnoise-presenter-metal PMPresenterMetalTest.mm
+    ${GRAPH}/PMNoiseFrameFeed.mm ${GRAPH}/PMNoisePresenter.mm ${GRAPH}/PMNoiseMetal.mm
+    ${GRAPH}/PMNoiseInstalled.mm ${MOD}/Sources/PMRPENSkinResource.mm)
+  set_target_properties(pmnoise-presenter-metal PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES)
+  target_compile_options(pmnoise-presenter-metal PRIVATE -fobjc-arc)
+  target_link_libraries(pmnoise-presenter-metal PRIVATE pmnoisegraph pmnoise_test_miniz "-framework Metal" "-framework Foundation" "-framework CoreFoundation")
+  add_test(NAME pmnoise-presenter-metal COMMAND pmnoise-presenter-metal "${presenter_fixture}")
+  set_tests_properties(pmnoise-presenter-metal PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
+  if(PMNOISE_REQUIRE_METAL)
+    set_tests_properties(pmnoise-presenter-metal PROPERTIES ENVIRONMENT "PMNOISE_REQUIRE_METAL=1")
+  endif()
+  add_dependencies(pmnoise-metal-pixels pmnoise-presenter-portable pmnoise-presenter-metal)
+  set_tests_properties(pmnoise-metal-pixels PROPERTIES FIXTURES_REQUIRED presenter_smoke)
+  set_tests_properties(pmnoise-presenter-portable PROPERTIES FIXTURES_SETUP presenter_smoke)
+  # Cleanup runs even when the legacy graph pixel check is skipped on a GPU-less host.
+  set_tests_properties(pmnoise-presenter-metal PROPERTIES FIXTURES_CLEANUP presenter_smoke)
+endif()
+
+if(APPLE)
+  add_subdirectory(FrameFeed feed-tests)
+  add_executable(pmnoise-live-route PMHUDNoiseRouteTest.mm ${MOD}/Sources/PMHUDNoise.mm
+    ${GRAPH}/PMNoiseFrameFeed.mm ${GRAPH}/PMNoisePresenter.mm ${GRAPH}/PMNoiseMetal.mm
+    ${GRAPH}/PMNoiseInstalled.mm ${MOD}/Sources/PMRPENSkinResource.mm)
+  set_target_properties(pmnoise-live-route PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES)
+  target_compile_options(pmnoise-live-route PRIVATE -fobjc-arc)
+  target_link_libraries(pmnoise-live-route PRIVATE pmnoisegraph pmnoise_test_miniz "-framework Metal" "-framework Foundation" "-framework QuartzCore" "-framework CoreGraphics")
+  add_test(NAME pmnoise-live-route COMMAND pmnoise-live-route "${presenter_fixture}")
+  set_tests_properties(pmnoise-live-route PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 75)
+endif()

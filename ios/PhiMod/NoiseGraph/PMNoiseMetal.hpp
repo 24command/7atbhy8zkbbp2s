@@ -17,4 +17,14 @@ Slot prepareMetal(id<MTLDevice>, Graph, Size viewport, const ReadBytes &readImag
 // Throws if busy: use another prepared slot or fall back to the input chart.
 id<MTLTexture> encode(const Slot &, id<MTLCommandBuffer>, id<MTLTexture> chart, id<MTLTexture> mask,
                       const Frame &);
+// Ordered slots are distinct from offline slots: their private GPU scratch can
+// be reused on overlapping submissions to exactly ONE classic MTLCommandQueue.
+// Bind on first encode. Call serially on the CPU; consume output on that CB
+// before any subsequent use of the slot on that CB. Caller bounds submissions,
+// provides tracked inputs, and must not CPU-overwrite inputs in GPU use.
+struct OrderedMetalSlot;
+using OrderedSlot = std::shared_ptr<OrderedMetalSlot>;
+OrderedSlot prepareOrderedMetal(id<MTLDevice>, Graph, Size viewport, const ReadBytes &);
+id<MTLTexture> encodeOrdered(const OrderedSlot &, id<MTLCommandBuffer>, id<MTLTexture> chart,
+                             id<MTLTexture> mask, const Frame &);
 } // namespace pmnoise::gpu

@@ -21,6 +21,11 @@ set(SPIRV_CROSS_SKIP_INSTALL ON CACHE BOOL "" FORCE)
 add_subdirectory(../PhiMod/Vendor/glslang-src glslang)
 add_subdirectory(../PhiMod/Vendor/spirv-cross-src spirv-cross)
 add_library(pmshadercompiler STATIC ../PhiMod/Core/PMFullShaderCompiler.cpp)
+# Chart-layer GLSL uses multiple samplers/targets, independent of the single
+# screenTexture ABI used by extra.json. Include it in the actual iOS archive.
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+ target_sources(pmshadercompiler PRIVATE ../PhiMod/NoiseGraph/PMNoiseFragment.cpp ../PhiMod/NoiseGraph/PMNoiseGraph.cpp ../PhiMod/NoiseGraph/PMNoiseImage.cpp)
+endif()
 target_include_directories(pmshadercompiler PRIVATE ../PhiMod/Vendor/glslang-src ../PhiMod/Vendor/spirv-cross-src)
 target_link_libraries(pmshadercompiler PUBLIC glslang glslang-default-resource-limits spirv-cross-msl)
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")

@@ -33,6 +33,7 @@ xcrun --sdk iphoneos clang++ \
   -Wl,-install_name,@rpath/PhiMod.framework/PhiMod \
   -Wl,-dead_strip \
   "$ROOT"/PhiMod/Sources/*.mm \
+  "$ROOT"/PhiMod/NoiseGraph/*.mm \
   "$ROOT"/PhiMod/Vendor/PMZipVendor.cpp \
   "$ROOT"/PhiMod/Vendor/PMVorbisVendor.cpp \
   "${objects[@]}" \

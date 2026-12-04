@@ -43,6 +43,8 @@ jobs:
             ios/PhiMod/Sources/PMPauseOffset.mm \
             ios/PhiMod/Sources/PMNoiseSource.mm \
             ios/PhiMod/Sources/PMMetalShaders.mm \
+            ios/PhiMod/Sources/PMHUDNoise.mm \
+            ios/PhiMod/Sources/PMRuntimeFeatures.mm \
             ios/PhiMod/Sources/PMSongInterruption.mm \
             ios/PhiMod/Sources/PMNativeOSMap.mm \
             ios/PhiMod/Sources/PMNativeOSProgram.mm \
@@ -81,8 +83,8 @@ jobs:
       - name: Test full GLSL compiler and generated Metal
         run: |
           cmake -S ios/shader-compiler -B "$RUNNER_TEMP/shader-host" -DCMAKE_BUILD_TYPE=Release -DPM_TEST_RPEN_GRAPH=ON
-          cmake --build "$RUNNER_TEMP/shader-host" --target pmshadercompiler-test pmnoise-metal-pixels pmnoise-layer-contract --parallel 3
-          ctest --test-dir "$RUNNER_TEMP/shader-host" --output-on-failure --no-tests=error -R '^pmnoise-(metal-pixels|layer-contract)$'
+          cmake --build "$RUNNER_TEMP/shader-host" --target pmshadercompiler-test pmnoise-metal-pixels pmnoise-layer-contract pmnoise-live-route pmnoise-frame-feed --parallel 3
+          ctest --test-dir "$RUNNER_TEMP/shader-host" --output-on-failure --no-tests=error -R '^pmnoise-(metal-pixels|layer-contract|live-route|frame-feed|presenter-portable|presenter-metal)$'
           mkdir -p "$RUNNER_TEMP/full-shaders"
           "$RUNNER_TEMP/shader-host/pmshadercompiler-test" "$RUNNER_TEMP/full-shaders"
           for shader in "$RUNNER_TEMP/full-shaders/"*.metal; do

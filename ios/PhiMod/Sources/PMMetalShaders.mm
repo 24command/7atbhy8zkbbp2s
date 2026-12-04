@@ -1,5 +1,6 @@
 #import "PMMetalShaders.h"
 #import "PMDiagnostics.h"
+#import "PMHUDNoise.h"
 #import "PMRPENSkinResource.h"
 #import "PMSongInterruption.h"
 #import <Metal/Metal.h>
@@ -38,17 +39,25 @@ struct Params {float clock[4];float values[64][4];};
 // scheduled present. Retained command buffers retain temporary textures until
 // GPU completion. Never wait for the GPU or read pixels back to the CPU.
 void render(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable){
- if(preloadHold.load()||!enabled.load()||!drawable||![drawable conformsToProtocol:@protocol(CAMetalDrawable)])return;
+ if(preloadHold.load()||(!enabled.load()&&!PMHUDNoiseTracking())||!drawable||![drawable conformsToProtocol:@protocol(CAMetalDrawable)])return;
  std::lock_guard<std::mutex>guard(stateLock);
  id<CAMetalDrawable>metal=(id<CAMetalDrawable>)drawable;
- if(!current||metal.layer!=gameLayer||buffer.device!=device)return;
+ if(metal.layer!=gameLayer||buffer.device!=device)return;
+ // Present variants may forward to one another. Stamp only a matched gameplay drawable.
+ static char stampKey; NSNumber*stamp=objc_getAssociatedObject(buffer,&stampKey);unsigned token=generation.load();
+ if(stamp&&stamp.unsignedIntValue==token)return;
+ objc_setAssociatedObject(buffer,&stampKey,@(token),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
  // Unity may use unretained command buffers. Pin our encoded resources (below), not the buffer.
  double now=chartTime.load();if(!std::isfinite(now))return;
+ if(metal.texture.framebufferOnly){if(logged.insert("framebuffer").second)report(@"Shader deferred: drawable remains framebufferOnly");return;}
+ // The region graph uses the composed game image (HUD included). Global F/K
+ // effects then sample its output even if no skin frame was ready this tick.
+ PMHUDNoiseRender(buffer,metal);
+ if(!current||!enabled.load())return;
  std::vector<std::pair<Effect*,id<MTLRenderPipelineState>>>active;
  for(auto&e:current->effects)if(now>=e.start&&now<e.end){auto p=pipeline(e,metal.texture.pixelFormat);if(p)active.emplace_back(&e,p);}
  if(active.empty())return;
  id<MTLTexture>target=metal.texture;
- if(target.framebufferOnly){if(logged.insert("framebuffer").second)report(@"Shader deferred: drawable remains framebufferOnly");return;}
  @try {
   std::shared_ptr<Scratch>scratch;
   for(auto&candidate:current->scratch){bool expected=false;if(candidate->busy.compare_exchange_strong(expected,true)){scratch=candidate;break;}}
@@ -93,12 +102,8 @@ void render(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable){
 }
 void safeRender(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable){
  if(traceEnabled.load()){@try{tracePresent(buffer,drawable);}@catch(NSException*exception){(void)exception;traceEnabled=false;}}
- if(preloadHold.load()||!enabled.load())return;
- static char stampKey;
+ if(preloadHold.load()||(!enabled.load()&&!PMHUDNoiseTracking()))return;
  @autoreleasepool { @try {
-  NSNumber*stamp=objc_getAssociatedObject(buffer,&stampKey);unsigned token=generation.load();
-  if(stamp&&stamp.unsignedIntValue==token)return;
-  objc_setAssociatedObject(buffer,&stampKey,@(token),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   try{render(buffer,drawable);}catch(const std::exception&e){enabled=false;report([NSString stringWithFormat:@"Shader rendering stopped: %s",e.what()]);}
  }@catch(NSException*e){enabled=false;report([NSString stringWithFormat:@"Shader presentation exception: %@",e.reason]);} }
 }
@@ -178,8 +183,8 @@ std::shared_ptr<Session>parse(NSString*folder,id<MTLDevice>compileDevice){
 }
 static std::atomic<unsigned> preparingGeneration{0};
 void PMMetalShadersSetPreloadHold(bool held){preloadHold=held;}
-bool PMMetalShadersPreparing(){unsigned p=preparingGeneration.load();return p && p==generation.load();}
-void PMMetalShadersClear(){preparingGeneration=0;enabled=false;++generation;chartTime=-1000;std::lock_guard<std::mutex>guard(stateLock);current.reset();logged.clear();traceReset();if(gameLayer)gameLayer.framebufferOnly=savedFramebufferOnly;gameLayer=nil;}
+bool PMMetalShadersPreparing(){unsigned p=preparingGeneration.load();return (p && p==generation.load())||PMHUDNoisePreparing();}
+void PMMetalShadersClear(){PMHUDNoiseClear();preparingGeneration=0;enabled=false;++generation;chartTime=-1000;std::lock_guard<std::mutex>guard(stateLock);current.reset();logged.clear();traceReset();if(gameLayer)gameLayer.framebufferOnly=savedFramebufferOnly;gameLayer=nil;}
 void PMMetalShadersTick(double time){chartTime=time;}
 void PMMetalShadersLoad(NSString*folder){
  PMMetalShadersClear();if(!folder.length)return;
@@ -190,9 +195,9 @@ void PMMetalShadersLoad(NSString*folder){
  NSData *meta=bytes && bytes<=65536 ? [NSData dataWithContentsOfFile:mp] : nil;
  id flags=meta ? [NSJSONSerialization JSONObjectWithData:meta options:0 error:nil] : nil;
  bool hasNoiseSkin=[flags isKindOfClass:NSDictionary.class] && [flags[@"rpenNoiseSkin"] isEqual:@YES];
- // Installed before the import flag existed: request diagnostics if a packaged
- // skin is present. This only enables tracing; it never enables rendering.
- if([flags isKindOfClass:NSDictionary.class] && !flags[@"rpenNoiseSkin"] &&
+ // 30.22/older imports have no skin flag. Inspect packaged directories only;
+ // the authoritative per-layer binding is validated off the main thread.
+ if((![flags isKindOfClass:NSDictionary.class] || !flags[@"rpenNoiseSkin"]) &&
     [NSFileManager.defaultManager fileExistsAtPath:[folder stringByAppendingPathComponent:@"source.rpe.json"]]) {
   NSString *skins=[folder stringByAppendingPathComponent:@"shader"];
   for(NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:skins error:nil]){
@@ -207,22 +212,24 @@ void PMMetalShadersLoad(NSString*folder){
   if(!gameLayer){UIView *view=PMGameplayUnityView();CAMetalLayer *layer=view.window ? findMetal(view.layer) : nil;
    if(layer && layer.device==device)gameLayer=layer;}
   if(!gameLayer){report(@"Shader unavailable: game CAMetalLayer not found");return;}
-  savedFramebufferOnly=gameLayer.framebufferOnly;if(hasEffects)gameLayer.framebufferOnly=NO;install();
+  savedFramebufferOnly=gameLayer.framebufferOnly;gameLayer.framebufferOnly=NO;install();
+  if(hasNoiseSkin)PMHUDNoiseBegin(folder,gameLayer);
   // Only request a trace for a package whose declared effects need unavailable stages.
-  std::istringstream declarations(effects.UTF8String?:"");std::string declaration;bool needsStages=hasNoiseSkin;
+  std::istringstream declarations(effects.UTF8String?:"");std::string declaration;bool needsStages=false;
   while(std::getline(declarations,declaration)){std::istringstream row(declaration);char tag;int index,global;if(row>>tag){if(tag=='R')needsStages=true;else if(tag=='F'&&(row>>index>>global)&&!global)needsStages=true;}}
   if(needsStages)traceBegin(folder);
-  if(!hasEffects)return; // trace-only: no GPU allocation, no gameplay preload barrier
-  unsigned token=generation.load();preparingGeneration=token;id<MTLDevice>compileDevice=device;
+  if(!hasEffects)return; // skin-only route owns its preparation gate
+  unsigned token=generation.load();preparingGeneration=token;id<MTLDevice>compileDevice=device; MTLPixelFormat compileFormat=gameLayer.pixelFormat;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{@autoreleasepool{
-   try{auto ready=parse(folder,compileDevice);std::lock_guard<std::mutex>guard(stateLock);if(token!=generation.load())return;
+   try{auto ready=parse(folder,compileDevice);if(token!=generation.load())return;
     // Compile pipelines off the render thread for the selected surface format.
-    for(auto&e:ready->effects){bool ok=pipeline(e,gameLayer.pixelFormat)!=nil;for(NSMutableDictionary*entry in ready->compatibility)if([entry[@"index"]intValue]==e.index){entry[@"status"]=ok?@"pipeline-ready":@"pipeline-failed";break;}}
+    for(auto&e:ready->effects){bool ok=pipeline(e,compileFormat)!=nil;for(NSMutableDictionary*entry in ready->compatibility)if([entry[@"index"]intValue]==e.index){entry[@"status"]=ok?@"pipeline-ready":@"pipeline-failed";break;}}
     // Emit only for the current session; do not overwrite the report from a newer load.
     NSError*reportError=nil;NSData*reportData=[NSJSONSerialization dataWithJSONObject:@{@"version":@1,@"backend":@"Metal final-drawable",@"deviceRenderVerified":@NO,@"effects":ready->compatibility} options:NSJSONWritingPrettyPrinted error:&reportError];
+    std::lock_guard<std::mutex>guard(stateLock);if(token!=generation.load())return;
     if(!reportData||![reportData writeToFile:ready->reportPath options:NSDataWritingAtomic error:&reportError])report([NSString stringWithFormat:@"Shader compatibility report failed: %@",reportError.localizedDescription]);
     else report([@"Shader compatibility report: " stringByAppendingString:ready->reportPath]);
-    current=ready;enabled=!ready->effects.empty();unsigned expected=token;preparingGeneration.compare_exchange_strong(expected,0);if(ready->effects.empty()&&!traceEnabled.load())dispatch_async(dispatch_get_main_queue(),^{if(token==generation.load())PMMetalShadersClear();});report([NSString stringWithFormat:@"RPE Metal global shaders ready: %lu",(unsigned long)ready->effects.size()]);
+    current=ready;enabled=!ready->effects.empty();unsigned expected=token;preparingGeneration.compare_exchange_strong(expected,0);if(!hasNoiseSkin&&ready->effects.empty()&&!traceEnabled.load())dispatch_async(dispatch_get_main_queue(),^{if(token==generation.load())PMMetalShadersClear();});report([NSString stringWithFormat:@"RPE Metal global shaders ready: %lu",(unsigned long)ready->effects.size()]);
    }catch(const std::exception&e){unsigned expected=token;preparingGeneration.compare_exchange_strong(expected,0);report([NSString stringWithFormat:@"Shader session failed: %s",e.what()]);}
   }});
  }catch(const std::exception&e){report([NSString stringWithFormat:@"Shader attach failed: %s",e.what()]);PMMetalShadersClear();}

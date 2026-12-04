@@ -108,11 +108,10 @@ NSDictionary*rpe(NSDictionary*input){
  }
  NSMutableDictionary *result=[@{ @"formatVersion":@3,@"offset":@(number(input[@"META"][@"offset"])/1000),@"judgeLineList":out,@"blockAreaList":@[],@"pmFormat":@"RPE" } mutableCopy];
  // RPEN skins belong to indexed block geometry in the chart viewport. They
- // cannot be replayed as an extra.json post-process on the final drawable.
+ // Keep their own geometry and pass graph even when sampling the composed HUD.
  for(id layer in array(input[@"noiseAreaLayers"])){
   if([layer isKindOfClass:NSDictionary.class] && [layer[@"skin"] isKindOfClass:NSString.class] && [layer[@"skin"] length]){
-   result[@"pmHasNoiseSkin"]=@YES;
-   result[@"pmWarnings"]=@[@"RPEN noiseAreaLayers: area-skin rendering is not supported by this renderer; independent extra.json effects are still processed."];break;
+   result[@"pmHasNoiseSkin"]=@YES;break;
   }
  }
  return result;

@@ -7,6 +7,7 @@
 #import "PMContentStore.h"
 #import "PMExtensionTracks.h"
 #import "PMMetalShaders.h"
+#import "PMHUDNoise.h"
 #import "PMDiagnostics.h"
 #import <UIKit/UIKit.h>
 #import <ImageIO/ImageIO.h>
@@ -55,6 +56,7 @@ uint32_t videoLevel=0;
 bool legacyActive=false; int legacyStep=-1,legacyJudge=-1; std::string legacyFace;
 void logf(const char *fmt,...){char b[768];va_list ap;va_start(ap,fmt);vsnprintf(b,sizeof(b),fmt,ap);va_end(ap);PMDiagnosticsWrite(b);}
 P target(Runtime&r,uint32_t h){return h?r.gchandle_get_target(h):nullptr;}
+#include "PMNoiseUnityInput.inc"
 void keep(Runtime&r,P p){if(p)roots.push_back(r.gchandle_new(p,false));}
 std::string readText(const std::string&p){std::ifstream f(p,std::ios::binary);if(!f)return {};std::ostringstream s;s<<f.rdbuf();return s.str();}
 std::string hexDecode(const std::string&s){if(s.size()%2)return {};std::string out;out.reserve(s.size()/2);for(size_t i=0;i<s.size();i+=2){unsigned v=0;try{v=std::stoul(s.substr(i,2),nullptr,16);}catch(...){return {};}out.push_back(char(v));}return out;}
@@ -434,7 +436,7 @@ void styleLine(Runtime&r,void*renderer){
 }
 void levelBegin(Runtime&r,void*level){PMMetalShadersClear();clearVideos(r);if(videoLevel){r.gchandle_free(videoLevel);videoLevel=0;}releaseRoots(r);if(PMSettingBool("skinEnabled"))logf("Skin load deferred until chart information is ready");if(level)videoLevel=r.gchandle_new(level,false);prepareLegacy(r);}
 void levelEnd(Runtime&r){PMMetalShadersClear();clearVideos(r);if(videoLevel){r.gchandle_free(videoLevel);videoLevel=0;}clearLegacy();releaseRoots(r);}
-void afterChart(Runtime&r,void*level){try{loadSkin(r);}catch(const std::exception&e){logf("Skin runtime setup failed: %s",e.what());releaseRoots(r);}try{prepareVideos(r,level);}catch(const std::exception&e){logf("RPE video load failed: %s",e.what());}try{NSString*identifier=pmcontent::gameplayChartID(r);NSString*folder=resourceFolder(identifier);PMMetalShadersLoad(folder);}catch(const std::exception&e){logf("RPE shader metadata scan failed: %s",e.what());}}
+void afterChart(Runtime&r,void*level){try{loadSkin(r);}catch(const std::exception&e){logf("Skin runtime setup failed: %s",e.what());releaseRoots(r);}try{prepareVideos(r,level);}catch(const std::exception&e){logf("RPE video load failed: %s",e.what());}try{NSString*identifier=pmcontent::gameplayChartID(r);NSString*folder=resourceFolder(identifier);PMMetalShadersLoad(folder);primeNoise(r,level);}catch(const std::exception&e){logf("RPE shader metadata scan failed: %s",e.what());}}
 bool preloadOpening(Runtime&r,void*level){
  if(videoLevel && target(r,videoLevel)!=level)return false;
  bool ready=!PMMetalShadersPreparing();
@@ -473,7 +475,7 @@ void noteMoved(Runtime&r,void*control,bool hold){flushHitEffects(r);if(!skinRead
  }
  else if(r.get<int>(r.get<P>(c,"noteInfor"),"type")==1&&r.get<bool>(c,"isJudged"))return;
  applyNote(r,c,hold);if(hold)adjustHold(r,c);}catch(const std::exception&e){if(skinErrors.insert(e.what()).second)logf("Skin note update failed: %s",e.what());}}
-void tick(Runtime&r,void*progress){PMMetalShadersTick(r.get<float>(progress,"nowTime"));try{updatePackEffects(r);updateVideos(r,progress);updateLegacy(r,progress);if(!pmcontent::customLevel()&&skinReady&&skinFiles.count("line.png")){P judge=r.get<P>(progress,"judgeControl"),lines=r.get<P>(judge,"judgeLineControls");for(int i=0,n=r.count(lines);i<n;++i){P line=r.at(lines,i);if(!r.get<bool>(line,"isShowingPic"))styleLine(r,r.get<P>(line,"_judgeLineSpriteRenderer"));}}}catch(const std::exception&e){logf("Feature update failed: %s",e.what());}}
+void tick(Runtime&r,void*progress){double chartSeconds=r.get<float>(progress,"nowTime");PMMetalShadersTick(chartSeconds);updateNoise(r,progress,chartSeconds);try{updatePackEffects(r);updateVideos(r,progress);updateLegacy(r,progress);if(!pmcontent::customLevel()&&skinReady&&skinFiles.count("line.png")){P judge=r.get<P>(progress,"judgeControl"),lines=r.get<P>(judge,"judgeLineControls");for(int i=0,n=r.count(lines);i<n;++i){P line=r.at(lines,i);if(!r.get<bool>(line,"isShowingPic"))styleLine(r,r.get<P>(line,"_judgeLineSpriteRenderer"));}}}catch(const std::exception&e){logf("Feature update failed: %s",e.what());}}
 }
 
 

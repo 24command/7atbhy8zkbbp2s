@@ -1,5 +1,6 @@
 #include "PMNoiseMetal.hpp"
 #include <atomic>
+#include <mutex>
 #include <stdexcept>
 #include <tuple>
 namespace pmnoise::gpu {
@@ -146,8 +147,8 @@ Slot prepareMetal(id<MTLDevice> device, Graph graph, Size vp, const ReadBytes &r
     }
     return s;
 }
-id<MTLTexture> encode(const Slot &s, id<MTLCommandBuffer> cb, id<MTLTexture> chart, id<MTLTexture> mask,
-                      const Frame &frame) {
+static id<MTLTexture> encodeGraph(bool exclusive, const Slot &s, id<MTLCommandBuffer> cb,
+                                  id<MTLTexture> chart, id<MTLTexture> mask, const Frame &frame) {
     if (!s || !cb || cb.device != s->device || cb.status > MTLCommandBufferStatusEnqueued)
         throw Error("invalid frame command buffer");
     for (id<MTLTexture> t : {chart, mask})
@@ -197,12 +198,15 @@ id<MTLTexture> encode(const Slot &s, id<MTLCommandBuffer> cb, id<MTLTexture> cha
     }
     struct Lease {
         Slot slot;
+        id<MTLTexture> chart, mask;
         bool claimed = false;
         void release() {
             if (claimed) {
                 claimed = false;
                 slot->busy.store(false);
             }
+            chart = mask = nil;
+            slot.reset();
         }
         ~Lease() { release(); }
     };
@@ -210,14 +214,13 @@ id<MTLTexture> encode(const Slot &s, id<MTLCommandBuffer> cb, id<MTLTexture> cha
     // command buffers still need to keep both external inputs and this slot.
     auto pin = std::make_shared<Lease>();
     pin->slot = s;
-    if (s->busy.exchange(true))
-        throw Error("skin frame slot still in flight");
-    pin->claimed = true;
-    [cb addCompletedHandler:^(id<MTLCommandBuffer>) {
-      pin->release();
-      (void)chart;
-      (void)mask;
-    }];
+    pin->chart = chart;
+    pin->mask = mask;
+    if (exclusive) {
+        if (s->busy.exchange(true)) throw Error("skin frame slot still in flight");
+        pin->claimed = true;
+    }
+    [cb addCompletedHandler:^(id<MTLCommandBuffer>) { pin->release(); }];
     for (size_t i = 0; i < work.size(); ++i) {
         auto &w = work[i];
         auto &d = s->graph.draws[i];
@@ -243,4 +246,32 @@ id<MTLTexture> encode(const Slot &s, id<MTLCommandBuffer> cb, id<MTLTexture> cha
     }
     return current;
 }
+
+id<MTLTexture> encode(const Slot &s, id<MTLCommandBuffer> cb, id<MTLTexture> chart, id<MTLTexture> mask,
+                      const Frame &frame) {
+    return encodeGraph(true, s, cb, chart, mask, frame);
 }
+
+// The inner Slot is never exposed as an offline slot. No CPU writes to any
+// shared target or per-frame uniform buffer: uniforms are inline encoder bytes.
+struct OrderedMetalSlot {
+    Slot graph;
+    std::mutex encoding;
+    id<MTLCommandQueue> queue;
+};
+OrderedSlot prepareOrderedMetal(id<MTLDevice> device, Graph graph, Size vp, const ReadBytes &read) {
+    auto s = std::make_shared<OrderedMetalSlot>();
+    s->graph = prepareMetal(device, std::move(graph), vp, read);
+    return s;
+}
+id<MTLTexture> encodeOrdered(const OrderedSlot &s, id<MTLCommandBuffer> cb, id<MTLTexture> chart,
+                             id<MTLTexture> mask, const Frame &frame) {
+    if (!s || !cb.commandQueue || cb.device != s->graph->device || cb.status > MTLCommandBufferStatusEnqueued)
+        throw Error("invalid ordered graph command buffer");
+    std::unique_lock<std::mutex> lock(s->encoding, std::try_to_lock);
+    if (!lock) throw Error("concurrent CPU encoding on one ordered graph");
+    if (s->queue && s->queue != cb.commandQueue) throw Error("ordered graph command queue changed");
+    s->queue = cb.commandQueue;
+    return encodeGraph(false, s->graph, cb, chart, mask, frame);
+}
+} // namespace pmnoise::gpu
