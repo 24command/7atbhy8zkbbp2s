@@ -1,0 +1,1 @@
+{"noiseAreaLayers":[{"id":"default","skin":"shader/Check","parameters":{"factor":0.25}}],"BPMList":[{"bpm":120,"startTime":[0,0,1]}],"blockAreaList":[{"bottomLeft":{"x":-675,"y":-450},"topRight":{"x":0,"y":450},"appearTime":[0,0,1],"disappearTime":[2,0,1]}]}

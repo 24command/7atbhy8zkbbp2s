@@ -1,5 +1,6 @@
 #import "PMMetalShaders.h"
 #import "PMDiagnostics.h"
+#import "PMRPENSkinResource.h"
 #import "PMSongInterruption.h"
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -102,17 +103,26 @@ void safeRender(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable){
  }@catch(NSException*e){enabled=false;report([NSString stringWithFormat:@"Shader presentation exception: %@",e.reason]);} }
 }
 void installHook(Class c,SEL selector,IMP replacement){Method m=class_getInstanceMethod(c,selector);if(!m)throw std::runtime_error("Metal presentation method missing");if(!class_addMethod(c,selector,replacement,method_getTypeEncoding(m)))method_setImplementation(class_getInstanceMethod(c,selector),replacement);}
-void install(){
- static bool done=false;if(done)return;
- id<MTLCommandQueue>queue=[device newCommandQueue];id<MTLCommandBuffer>probe=[queue commandBuffer];Class c=object_getClass(probe);
- if(!c)throw std::runtime_error("Metal command buffer unavailable");
+void installBufferClass(Class c){
  SEL encode=@selector(renderCommandEncoderWithDescriptor:);IMP originalEncode=class_getMethodImplementation(c,encode);
  if(originalEncode)installHook(c,encode,imp_implementationWithBlock(^id(id self,MTLRenderPassDescriptor*descriptor){tracePass(self,descriptor);return ((id(*)(id,SEL,MTLRenderPassDescriptor*))originalEncode)(self,encode,descriptor);}));
  SEL simple=@selector(presentDrawable:);IMP original=class_getMethodImplementation(c,simple);
  installHook(c,simple,imp_implementationWithBlock(^(id self,id drawable){safeRender(self,drawable);((void(*)(id,SEL,id))original)(self,simple,drawable);}));
  for(NSString*name in @[@"presentDrawable:atTime:",@"presentDrawable:afterMinimumDuration:"]){SEL selector=NSSelectorFromString(name);if(!class_getInstanceMethod(c,selector))continue;IMP orig=class_getMethodImplementation(c,selector);installHook(c,selector,imp_implementationWithBlock(^(id self,id drawable,double value){safeRender(self,drawable);((void(*)(id,SEL,id,double))orig)(self,selector,drawable,value);}));}
  report([NSString stringWithFormat:@"Metal presentation hook installed: %@",NSStringFromClass(c)]);
- done=true;
+}
+void install(){
+ static std::set<Class> installed; static id<MTLDevice> installedDevice=nil;
+ if(installedDevice==device)return;
+ id<MTLCommandQueue>queue=[device newCommandQueue];
+ Class retained=object_getClass([queue commandBuffer]), unretained=object_getClass([queue commandBufferWithUnretainedReferences]);
+ if(!retained || !unretained)throw std::runtime_error("Metal command buffer unavailable");
+ // Install on the most-derived implementation first so a subclass inheriting
+ // the presentation selector captures the original implementation, not our shim.
+ Class first=retained,second=unretained;
+ for(Class p=unretained;p;p=class_getSuperclass(p))if(p==retained){first=unretained;second=retained;break;}
+ for(Class c : {first, second}) if(!installed.count(c)){installBufferClass(c);installed.insert(c);}
+ installedDevice=device;
 }
 std::shared_ptr<Session>parse(NSString*folder,id<MTLDevice>compileDevice){
  auto session=std::make_shared<Session>();
@@ -173,7 +183,23 @@ void PMMetalShadersClear(){preparingGeneration=0;enabled=false;++generation;char
 void PMMetalShadersTick(double time){chartTime=time;}
 void PMMetalShadersLoad(NSString*folder){
  PMMetalShadersClear();if(!folder.length)return;
- NSString*effects=[NSString stringWithContentsOfFile:[folder stringByAppendingPathComponent:@"effects.tsv"] encoding:NSUTF8StringEncoding error:nil];if(![effects hasPrefix:@"F "]&&![effects containsString:@"\nF "])return;
+ NSString*effects=[NSString stringWithContentsOfFile:[folder stringByAppendingPathComponent:@"effects.tsv"] encoding:NSUTF8StringEncoding error:nil];BOOL hasEffects=[effects hasPrefix:@"F "]||[effects containsString:@"\nF "];
+ // Small import-generated metadata, never parse source.rpe.json on the Unity thread.
+ NSString *mp=[folder stringByAppendingPathComponent:@"conversion.json"];
+ unsigned long long bytes=[[[NSFileManager defaultManager] attributesOfItemAtPath:mp error:nil] fileSize];
+ NSData *meta=bytes && bytes<=65536 ? [NSData dataWithContentsOfFile:mp] : nil;
+ id flags=meta ? [NSJSONSerialization JSONObjectWithData:meta options:0 error:nil] : nil;
+ bool hasNoiseSkin=[flags isKindOfClass:NSDictionary.class] && [flags[@"rpenNoiseSkin"] isEqual:@YES];
+ // Installed before the import flag existed: request diagnostics if a packaged
+ // skin is present. This only enables tracing; it never enables rendering.
+ if([flags isKindOfClass:NSDictionary.class] && !flags[@"rpenNoiseSkin"] &&
+    [NSFileManager.defaultManager fileExistsAtPath:[folder stringByAppendingPathComponent:@"source.rpe.json"]]) {
+  NSString *skins=[folder stringByAppendingPathComponent:@"shader"];
+  for(NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:skins error:nil]){
+   if(PMRPENSkinFile(folder,[@"shader/" stringByAppendingString:name],@"main.glsl")){hasNoiseSkin=true;break;}
+  }
+ }
+ if(!hasEffects && !hasNoiseSkin)return;
  try{
   device=MTLCreateSystemDefaultDevice();if(!device){report(@"Shader unavailable: Metal device missing");return;}
   for(UIScene*scene in UIApplication.sharedApplication.connectedScenes)if([scene isKindOfClass:UIWindowScene.class])for(UIWindow*window in ((UIWindowScene*)scene).windows){CAMetalLayer*layer=findMetal(window.layer);if(layer&&layer.device==device){gameLayer=layer;break;}}
@@ -181,11 +207,12 @@ void PMMetalShadersLoad(NSString*folder){
   if(!gameLayer){UIView *view=PMGameplayUnityView();CAMetalLayer *layer=view.window ? findMetal(view.layer) : nil;
    if(layer && layer.device==device)gameLayer=layer;}
   if(!gameLayer){report(@"Shader unavailable: game CAMetalLayer not found");return;}
-  savedFramebufferOnly=gameLayer.framebufferOnly;gameLayer.framebufferOnly=NO;install();
+  savedFramebufferOnly=gameLayer.framebufferOnly;if(hasEffects)gameLayer.framebufferOnly=NO;install();
   // Only request a trace for a package whose declared effects need unavailable stages.
-  std::istringstream declarations(effects.UTF8String);std::string declaration;bool needsStages=false;
+  std::istringstream declarations(effects.UTF8String?:"");std::string declaration;bool needsStages=hasNoiseSkin;
   while(std::getline(declarations,declaration)){std::istringstream row(declaration);char tag;int index,global;if(row>>tag){if(tag=='R')needsStages=true;else if(tag=='F'&&(row>>index>>global)&&!global)needsStages=true;}}
   if(needsStages)traceBegin(folder);
+  if(!hasEffects)return; // trace-only: no GPU allocation, no gameplay preload barrier
   unsigned token=generation.load();preparingGeneration=token;id<MTLDevice>compileDevice=device;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{@autoreleasepool{
    try{auto ready=parse(folder,compileDevice);std::lock_guard<std::mutex>guard(stateLock);if(token!=generation.load())return;

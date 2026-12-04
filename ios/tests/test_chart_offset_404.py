@@ -41,8 +41,10 @@ class ChartOffset(unittest.TestCase):
             host = Path(tmp) / 'host'
             def run(*args):
                 subprocess.run(args, check=True)
-            run('clang++', '-std=c++17', TESTS/'PMChartOffsetClockTest.cpp', '-o', host)
-            run(host)
+            run(sys.executable, TESTS/'test_pause_offset_runtime.py')
+            for case in ('PMChartOffsetClockTest.cpp','PMPauseOffsetEditTest.cpp'):
+                run('clang++', '-std=c++17', TESTS/case, '-o', host)
+                run(host)
             run('clang++', '-std=c++17', '-fobjc-arc', '-framework', 'Foundation', '-framework', 'CoreFoundation',
                 TESTS/'PMChartOffsetIdentityTest.mm', SRC/'PMChartOffsetStore.mm', '-o', host)
             run(host)

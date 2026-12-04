@@ -15,6 +15,7 @@ struct Binding {
     NSString *key;
     Clock clock;
 } active{};
+LevelProbe currentLevel=nullptr;
 NSString *launchKey;
 NSString *startKey(Runtime &r) {
     P start = r.get<P>(r.mainGame(),"levelStartInfo");
@@ -23,7 +24,7 @@ NSString *startKey(Runtime &r) {
 }
 
 bool owns(P progress) {
-    if (!progress || progress != active.progress) return false;
+    if (!bound(progress)) return false;
     auto &r = *active.runtime;
     return r.alive(active.level) && r.alive(progress) && r.alive(active.info) &&
         r.get<P>(active.level,"chart") == active.chart &&
@@ -34,9 +35,21 @@ void apply(int ms, bool live) {
     active.clock.apply(r,active.info,active.progress,ms,live);
 }
 }
-void clear() { active = {}; launchKey = nil; }
-void begin(Runtime &r) { clear(); launchKey = startKey(r); }
+bool bound(P progress) {
+    // A callback from a retired scene must not even ask Unity whether its old
+    // objects are alive. The backend probe only compares native identities.
+    return progress && progress==active.progress && active.level && currentLevel && currentLevel()==active.level;
+}
+bool store(NSString *key, NSInteger ms) { return PMChartOffsetStore(key,ms); }
+bool preview(P pc, NSString *key, int ms) {
+    if (!NSThread.isMainThread || ms<PMChartOffsetMinMS || ms>PMChartOffsetMaxMS ||
+        ![active.key isEqualToString:key] || !owns(pc)) return false;
+    apply(ms,true); return true;
+}
+void clear() { active = {}; currentLevel=nullptr; launchKey = nil; }
+void begin(Runtime &r, LevelProbe current) { clear(); currentLevel=current; launchKey = startKey(r); }
 void bind(Runtime &r, P level) {
+    if (!level || !currentLevel || currentLevel()!=level) return;
     P chart = r.get<P>(level,"chart"), info = r.get<P>(level,"levelInformation"), pc = r.get<P>(level,"progressControl");
     if (active.level == level && active.chart == chart && active.info == info && active.progress == pc) return;
     active = {};

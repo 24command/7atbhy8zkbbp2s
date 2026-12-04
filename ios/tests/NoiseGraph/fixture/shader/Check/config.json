@@ -1,0 +1,6 @@
+{"version":1,"blockMask":{"scaleX":0.5,"scaleY":0.5},"targets":{"packed":{"format":"rg8","scaleX":0.5,"scaleY":0.5},"copy":{"format":"rgba8"}},"passes":[
+ {"shader":"red.glsl","output":"packed.r"},
+ {"shader":"green.glsl","output":"packed.g","constants":{"factor":0.5}},
+ {"shader":"main.glsl","output":"$screen","inputs":{"packedRT":"packed"}},
+ {"shader":"copy.glsl","output":"copy","inputs":{"sourceTex":"$screen"}},
+ {"shader":"finish.glsl","output":"$screen","inputs":{"saved":"copy"}}]}

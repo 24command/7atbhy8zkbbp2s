@@ -88,7 +88,9 @@ def main() -> None:
                             "UnityFramework.i64", "UnityFramework.idb", "*.before-phimod", "*.before-judge", "*.before-gameplay"))
         app = find_app(stage / "Payload")
         from native_os_donors import install as install_os_donors
+        from pause_offset_donor import install as install_pause_offset_donor
         install_os_donors(app / "Data")
+        install_pause_offset_donor(app / "Data")
         enable_high_refresh(app)
         info = plistlib.loads((app / "Info.plist").read_bytes())
         if info.get("MinimumOSVersion") and float(info["MinimumOSVersion"].split(".")[0]) < 15:

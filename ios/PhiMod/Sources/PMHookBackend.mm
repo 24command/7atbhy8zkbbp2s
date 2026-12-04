@@ -1,5 +1,6 @@
 #import "PMDifficultyMetadata.h"
 #include "PMChartOffsetRuntime.hpp"
+#include "PMPauseOffset.hpp"
 #import "PMDoorRun.h"
 #import "PMStoryCueRun.h"
 #import "PMSongInterruption.h"
@@ -274,6 +275,8 @@ void begin(P p){
  diagf("ProgressControl.Start armed baseline P=%.4f G=%.4f B=%.4f",baseline.perfect,baseline.good,baseline.bad);
 }
 void onAwake(P self,P mi){
+ pmchartoffset::clear();
+ pmpauseoffset::clear(); // persist last sample without touching the retiring clock
  if(pmextrasong::track.phase!=pmextrasong::Phase::Armed)pmextrasong::reset(R());
  timedlife::release();
  if(timedlife::phase!=timedlife::Phase::idle)timedlife::discard(); // Replaced owner
@@ -282,7 +285,7 @@ void onAwake(P self,P mi){
  abandonBoundDoor();
  watchingDoorLaunch=false;
  currentLevel=self;
- try{pmchartoffset::begin(R());}catch(const std::exception&e){diagf("Chart offset launch: %s",e.what());}
+ try{pmchartoffset::begin(R(),[]()->P{return currentLevel;});}catch(const std::exception&e){diagf("Chart offset launch: %s",e.what());}
  lostDoorProgress=nullptr;
  timingHints::clear();
  timingHints::enabled=PMSettingBool("earlyLateHints");
@@ -318,6 +321,7 @@ void onAwake(P self,P mi){
  diagf("LevelControl.Awake returned");
 }
 void onDestroy(P self,P mi){
+ if(self==currentLevel){pmchartoffset::clear();pmpauseoffset::clear();}
  pmnativeblackplay::levelDestroyed(R(),self);
  if(currentLevel && self!=currentLevel){orig<VoidFn>(h::levelDestroy)(self,mi);return;}
  if(self==currentLevel)pmextrasong::destroyed(R(),self);
@@ -325,7 +329,6 @@ void onDestroy(P self,P mi){
  // Release OS HUD handles before unrelated cleanup can fail. Never restore Text.
  pmcontent::endGameplayPresentation(R());
  currentLevel=nullptr;
- pmchartoffset::clear();
  pauseLockedDoor=nullptr;
  lostDoorProgress=nullptr;
  abandonBoundDoor();
@@ -494,7 +497,14 @@ void retireLostChartBackground(Runtime &r){
  if(r.alive(old))r.stat(r.type("UnityEngine","Object"),"Destroy",{"UnityEngine.Object"},{old});
  if(old==r.get<P>(game,"background"))r.put<P>(game,"background",nullptr);
 }
+bool allowPauseOffset(P pc){
+ if(!pmchartoffset::bound(pc) || broken || inResult || levelOverStarted || pc==pauseLockedDoor || pc==pmsecretcourse::pauseOwner() ||
+    songinterruption::gameplay.holding() || timedlife::phase==timedlife::Phase::holding || timedlife::phase==timedlife::Phase::recovering ||
+    pmnativeblackplay::blockProgress(R(),pc) || (applying() && attempt->trackLost()))return false;
+ return pc!=doorProgress || !pmstory::blocksPause(R().get<float>(pc,"nowTime"));
+}
 void onProgressUpdate(P self,P mi){
+ pmpauseoffset::tick(self); // includes last sample/flush on resume, before the native clock advances
  if(pmnativeblackplay::blockProgress(R(),self))return;
  if(pmextrasong::block(R(),self))return;
  // Once started, keep the final black frame until Level teardown. Do not run
@@ -781,6 +791,7 @@ void onLifeUpdate(P self,P mi){
  orig<VoidFn>(h::lifeUpdate)(self,mi);
 }
  P onProgressLevelOver(P self,P mi){
+  pmpauseoffset::close(self);
   if(doorProgress && self!=doorProgress)return orig<P(*)(P,P)>(h::progressLevelOver)(self,mi);
   diagf("ProgressControl.LevelOver enter hpActive=%d",pmhp::active());
   if(doorProgress)settleDoorEnd(self,applying() && self==progress()?attempt.get():nullptr,levelOverStarted);
@@ -792,7 +803,7 @@ void onLevelCodes(P self,P mi){
  uint64_t count=++levelCodesCalls;diagf("LevelControl.SetCodeForNote enter n=%llu",(unsigned long long)count);
  // 4.0.4 Start.MoveNext 0x1585000 wrote chart.offset + game.offset + mainOffset;
  // 0x15850bc calls SetCodeForNote before Progress.Update latches that sum.
- if(!broken && self==currentLevel)try{pmchartoffset::bind(R(),self);}catch(const std::exception&e){diagf("Chart offset bind: %s",e.what());}
+ if(!broken && self==currentLevel)try{pmchartoffset::bind(R(),self);pmpauseoffset::bind(R(),R().get<P>(self,"progressControl"),allowPauseOffset);}catch(const std::exception&e){diagf("Chart offset bind: %s",e.what());}
  if(!broken)try{pmcontent::beforeChart(R(),self);pmmodes::beforeCodes(R(),self);}catch(const std::exception&e){fault(e);}
  orig<VoidFn>(h::levelCodes)(self,mi);
  diagf("LevelControl.SetCodeForNote returned n=%llu",(unsigned long long)count);
@@ -1056,10 +1067,11 @@ bool dispatchModButton(P self){
  catch(const std::exception&e){lastError=std::string("MOD button: ")+e.what();NSLog(@"[PhiMod] %s",lastError.c_str());}
  return true; // Only an owned clone is consumed. All game buttons pass through.
 }
-void onPress(P self,P mi){if(pmnativecoordinator::press(R(),self))return;if(dispatchModButton(self))return;
+void onPress(P self,P mi){if(pmpauseoffset::press(self))return;if(pmnativecoordinator::press(R(),self))return;if(dispatchModButton(self))return;
  auto stock=^{orig<VoidFn>(h::button)(self,mi);};
  if(!pmnativecoordinator::chapterPlay(R(),self,stock))stock();}
 void onPointerClick(P self,P event,P mi){
+ if(pmpauseoffset::press(self,event))return;
  if(pmnativecoordinator::pointerClick(R(),self,event))return;
  if(pmchallengeresults::pointerClick(R(),self,event))return;
  try{if(pmunlock::selectorButtonBlocked(R(),self))return;}catch(const std::exception&e){diagf("Selector modal click: %s",e.what());return;}
@@ -1081,6 +1093,7 @@ void onPointerClick(P self,P event,P mi){
  orig<void(*)(P,P,P)>(h::buttonClick)(self,event,mi);
 }
 void onSubmit(P self,P event,P mi){
+ if(pmpauseoffset::press(self))return;
  if(pmnativecoordinator::press(R(),self))return;
  if(dispatchModButton(self))return;
  // Retail OnSubmit does not read BaseEventData; preserve its pressed-state tail.
