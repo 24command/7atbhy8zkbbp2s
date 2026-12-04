@@ -15,6 +15,7 @@ clang++ -std=c++17 -fobjc-arc -DPMDOOR_RUN_HOST_TEST -framework Foundation -fram
 clang++ -std=c++17 -fobjc-arc -DPMDOOR_RUN_HOST_TEST -framework Foundation -framework CoreFoundation \
   "$ROOT/tests/PMTimedDoorTransportTest.mm" "$ROOT/PhiMod/Sources/PMDoorRun.mm" "$ROOT/PhiMod/Sources/PMOSAuthorProgress.mm" -o "$OUT/doorrun"
 "$OUT/doorrun"
+python3 "$ROOT/tests/test_chart_offset_404.py"
 # Recreate navigation and NSUserDefaults in separate processes on a unique suite.
 clang++ -std=c++17 -fobjc-arc -framework Foundation "$ROOT/tests/PMChapterFacePreferenceTest.mm" -o "$OUT/host"
 face_suite="org.phimod.test.face.$(basename "$OUT")"

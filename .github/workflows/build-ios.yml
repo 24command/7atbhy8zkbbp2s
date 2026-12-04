@@ -84,6 +84,8 @@ jobs:
           for shader in "$RUNNER_TEMP/full-shaders/"*.metal; do
             xcrun --sdk iphoneos metal -std=ios-metal2.3 -c "$shader" -o "$shader.air"
           done
+          clang++ -std=c++17 -fobjc-arc -framework Foundation -framework Metal ios/tests/PMGlobalShaderPixelTest.mm -o "$RUNNER_TEMP/shader-pixels"
+          "$RUNNER_TEMP/shader-pixels" "$RUNNER_TEMP/full-shaders/rpe-shared-material.metal"
       - name: Build arm64 framework
         run: bash ios/build_unsigned.sh "$RUNNER_TEMP/out"
       - name: Verify and archive

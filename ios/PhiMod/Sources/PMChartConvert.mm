@@ -106,7 +106,15 @@ NSDictionary*rpe(NSDictionary*input){
   decor[@"sourceAlphaEvents"]=signedAlpha;
   [out addObject:@{ @"bpm":@120,@"notesAbove":above,@"notesBelow":below,@"speedEvents":speeds,@"judgeLineMoveEvents":move,@"judgeLineRotateEvents":rotate,@"judgeLineDisappearEvents":alpha,@"pmDecor":decor }];
  }
- return @{ @"formatVersion":@3,@"offset":@(number(input[@"META"][@"offset"])/1000),@"judgeLineList":out,@"blockAreaList":@[],@"pmFormat":@"RPE" };
+ NSMutableDictionary *result=[@{ @"formatVersion":@3,@"offset":@(number(input[@"META"][@"offset"])/1000),@"judgeLineList":out,@"blockAreaList":@[],@"pmFormat":@"RPE" } mutableCopy];
+ // RPEN skins belong to indexed block geometry in the chart viewport. They
+ // cannot be replayed as an extra.json post-process on the final drawable.
+ for(id layer in array(input[@"noiseAreaLayers"])){
+  if([layer isKindOfClass:NSDictionary.class] && [layer[@"skin"] isKindOfClass:NSString.class] && [layer[@"skin"] length]){
+   result[@"pmWarnings"]=@[@"RPEN noiseAreaLayers: area-skin rendering is not supported by this renderer; independent extra.json effects are still processed."];break;
+  }
+ }
+ return result;
 }
 void validate(NSDictionary*c){NSArray*lines=array(c[@"judgeLineList"]);if(!lines.count||lines.count>2048||number(c[@"formatVersion"],3)!=3)throw std::runtime_error("Supports Phigros v3 JSON, PEC and RPE");size_t notes=0,events=0;for(NSDictionary*l in lines){if(number(l[@"bpm"])<=0)throw std::runtime_error("Invalid BPM");for(NSString*key in @[@"notesAbove",@"notesBelow"]){for(NSDictionary*n in array(l[key])){int type=int(number(n[@"type"]));if(type<1||type>4||number(n[@"time"])<0||number(n[@"holdTime"])<0)throw std::runtime_error("Invalid note");if(![n[@"pmFake"] boolValue])++notes;}}for(NSString*key in @[@"speedEvents",@"judgeLineMoveEvents",@"judgeLineRotateEvents",@"judgeLineDisappearEvents"]){NSArray*track=array(l[key]);if(!track.count)throw std::runtime_error("Missing chart event track");double last=-1e99;for(NSDictionary*e in track){double s=number(e[@"startTime"]),end=number(e[@"endTime"]);if(s<last-.001||end<s)throw std::runtime_error("Invalid chart event ordering");last=end;if(++events>2000000)throw std::runtime_error("Chart exceeds two million events");}}}if(!notes||notes>100000)throw std::runtime_error("Chart has no scoring notes or too many notes");}
 NSDictionary*pec(NSString*text){

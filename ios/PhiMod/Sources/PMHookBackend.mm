@@ -1,4 +1,5 @@
 #import "PMDifficultyMetadata.h"
+#include "PMChartOffsetRuntime.hpp"
 #import "PMDoorRun.h"
 #import "PMStoryCueRun.h"
 #import "PMSongInterruption.h"
@@ -281,6 +282,7 @@ void onAwake(P self,P mi){
  abandonBoundDoor();
  watchingDoorLaunch=false;
  currentLevel=self;
+ try{pmchartoffset::begin(R());}catch(const std::exception&e){diagf("Chart offset launch: %s",e.what());}
  lostDoorProgress=nullptr;
  timingHints::clear();
  timingHints::enabled=PMSettingBool("earlyLateHints");
@@ -323,6 +325,7 @@ void onDestroy(P self,P mi){
  // Release OS HUD handles before unrelated cleanup can fail. Never restore Text.
  pmcontent::endGameplayPresentation(R());
  currentLevel=nullptr;
+ pmchartoffset::clear();
  pauseLockedDoor=nullptr;
  lostDoorProgress=nullptr;
  abandonBoundDoor();
@@ -787,6 +790,9 @@ void onLifeUpdate(P self,P mi){
  }
 void onLevelCodes(P self,P mi){
  uint64_t count=++levelCodesCalls;diagf("LevelControl.SetCodeForNote enter n=%llu",(unsigned long long)count);
+ // 4.0.4 Start.MoveNext 0x1585000 wrote chart.offset + game.offset + mainOffset;
+ // 0x15850bc calls SetCodeForNote before Progress.Update latches that sum.
+ if(!broken && self==currentLevel)try{pmchartoffset::bind(R(),self);}catch(const std::exception&e){diagf("Chart offset bind: %s",e.what());}
  if(!broken)try{pmcontent::beforeChart(R(),self);pmmodes::beforeCodes(R(),self);}catch(const std::exception&e){fault(e);}
  orig<VoidFn>(h::levelCodes)(self,mi);
  diagf("LevelControl.SetCodeForNote returned n=%llu",(unsigned long long)count);

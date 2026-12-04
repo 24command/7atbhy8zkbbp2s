@@ -19,6 +19,12 @@ int main(int argc,char**argv){
   if(u.name=="colors"){assert(u.arrayCount==2&&u.arrayStride>=16);pmfullshader::put(bytes,u,7,.125);float v;std::memcpy(&v,bytes.data()+u.offset+u.arrayStride+12,4);assert(v==.125f);}
  }
  auto fixture=[&](const char*name,const std::string&source){auto program=pmfullshader::compile(source);assert(program.msl.find("vertex PMFullVertex pmVertex")!=std::string::npos);if(argc>1){std::ofstream out(std::string(argv[1])+"/"+name+".metal");out<<program.msl;}return program;};
+ // A package-relative ES100 global material with Phira comment defaults and
+ // independently animated color/scalar values, reused across short beat ranges.
+ auto repeated=fixture("rpe-shared-material","// package shader\n#version 100\nprecision mediump float;\nvarying vec2 uv;uniform sampler2D screenTexture;uniform vec4 tint; // %0.25,0.5,0.75,1%\nuniform float cut; // %0.6%\nvoid main(){gl_FragColor=texture2D(screenTexture,uv).g<cut?tint:vec4(1.0);}");
+ auto first=pmfullshader::defaults(repeated),second=first;
+ for(const auto &u:repeated.uniforms)if(u.name=="tint"){assert(u.rows==4 && u.defaults[2]==.75f);pmfullshader::put(second,u,2,.125f);}
+ assert(first!=second && first==pmfullshader::defaults(repeated));
  auto coords=fixture("coordinates","uniform sampler2D screenTexture; varying vec2 uv; void main(){gl_FragColor=texture2D(screenTexture,uv)+vec4(uv,gl_FragCoord.y*0.001,0.0);}");
  assert(coords.msl.find("pmRpeViewport")!=std::string::npos);assert(!coords.discards);
  auto values=fixture("scalar-types","uniform int i; uniform uint u; uniform bool b; uniform vec3 tint; // %0.1,0.2,0.3%\nvoid main(){gl_FragColor=vec4(tint*(b?float(i+int(u)):1.),1.);}");

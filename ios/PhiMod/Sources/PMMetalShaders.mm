@@ -1,5 +1,6 @@
 #import "PMMetalShaders.h"
 #import "PMDiagnostics.h"
+#import "PMSongInterruption.h"
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import <UIKit/UIKit.h>
@@ -16,7 +17,7 @@
 #include <set>
 #include "../Vendor/phira-shaders/rpe_shader_presets.h"
 namespace {
-struct Effect {int index=0;double start=0,end=0;bool global=false,range=false;std::string name;pmshader::Source source;pmfullshader::Program full;bool fullCompiler=false;std::vector<uint8_t>defaultUniforms,uniformScratch;std::map<std::string,std::array<std::vector<pmshader::Key>,4>>tracks;id<MTLLibrary> library=nil;std::map<NSUInteger,id<MTLRenderPipelineState>>pipelines;};
+struct Effect {int index=0;double start=0,end=0;bool global=false,range=false;std::string name;pmshader::Source source;pmfullshader::Program full;bool fullCompiler=false;std::vector<uint8_t>defaultUniforms,uniformScratch;std::map<std::string,std::array<std::vector<pmshader::Key>,4>>tracks;id<MTLLibrary> library=nil;std::shared_ptr<std::map<NSUInteger,id<MTLRenderPipelineState>>>pipelines=std::make_shared<std::map<NSUInteger,id<MTLRenderPipelineState>>>();};
 struct Scratch {std::atomic<bool>busy{false};id<MTLTexture>a=nil,b=nil;std::map<int,id<MTLBuffer>>uniformBuffers;};
 struct Session {NSMutableArray*compatibility=[NSMutableArray new];NSString*reportPath=nil;id<MTLSamplerState>sampler=nil;std::vector<Effect>effects;std::array<std::shared_ptr<Scratch>,3>scratch{std::make_shared<Scratch>(),std::make_shared<Scratch>(),std::make_shared<Scratch>()};};
 std::mutex stateLock;
@@ -30,7 +31,7 @@ void report(NSString*s){PMDiagnosticsWrite(s.UTF8String);}
 #include "PMShaderRenderTrace.inc"
 std::string unhex(const std::string&s){if(s=="-")return {};if(s.size()%2)throw std::runtime_error("Invalid shader hex");std::string out;auto digit=[](char c){if(c>='0'&&c<='9')return c-'0';if(c>='a'&&c<='f')return c-'a'+10;if(c>='A'&&c<='F')return c-'A'+10;throw std::runtime_error("Invalid shader hex digit");};for(size_t i=0;i<s.size();i+=2)out+=char(digit(s[i])*16+digit(s[i+1]));return out;}
 CAMetalLayer*findMetal(CALayer*layer){if([layer isKindOfClass:CAMetalLayer.class])return (CAMetalLayer*)layer;for(CALayer*child in layer.sublayers){CAMetalLayer*result=findMetal(child);if(result)return result;}return nil;}
-id<MTLRenderPipelineState>pipeline(Effect&e,MTLPixelFormat format){auto hit=e.pipelines.find(format);if(hit!=e.pipelines.end())return hit->second;MTLRenderPipelineDescriptor*d=[MTLRenderPipelineDescriptor new];d.vertexFunction=[e.library newFunctionWithName:@"pmVertex"];d.fragmentFunction=[e.library newFunctionWithName:e.fullCompiler?[NSString stringWithUTF8String:e.full.entry.c_str()]:@"pmFragment"];d.colorAttachments[0].pixelFormat=format;NSError*error=nil;id<MTLRenderPipelineState>p=[e.library.device newRenderPipelineStateWithDescriptor:d error:&error];e.pipelines[format]=p;if(!p)report([NSString stringWithFormat:@"Shader pipeline %@: %@",[NSString stringWithUTF8String:e.name.c_str()],error.localizedDescription]);return p;}
+id<MTLRenderPipelineState>pipeline(Effect&e,MTLPixelFormat format){auto &pipelines=*e.pipelines;auto hit=pipelines.find(format);if(hit!=pipelines.end())return hit->second;MTLRenderPipelineDescriptor*d=[MTLRenderPipelineDescriptor new];d.vertexFunction=[e.library newFunctionWithName:@"pmVertex"];d.fragmentFunction=[e.library newFunctionWithName:e.fullCompiler?[NSString stringWithUTF8String:e.full.entry.c_str()]:@"pmFragment"];d.colorAttachments[0].pixelFormat=format;NSError*error=nil;id<MTLRenderPipelineState>p=[e.library.device newRenderPipelineStateWithDescriptor:d error:&error];pipelines[format]=p;if(!p)report([NSString stringWithFormat:@"Shader pipeline %@: %@",[NSString stringWithUTF8String:e.name.c_str()],error.localizedDescription]);return p;}
 struct Params {float clock[4];float values[64][4];};
 // Invoked on Unity's render thread on the SAME buffer immediately before its
 // scheduled present. Retained command buffers retain temporary textures until
@@ -40,8 +41,7 @@ void render(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable){
  std::lock_guard<std::mutex>guard(stateLock);
  id<CAMetalDrawable>metal=(id<CAMetalDrawable>)drawable;
  if(!current||metal.layer!=gameLayer||buffer.device!=device)return;
- // Buffers with unretained resources cannot own our temporary pass textures.
- if(!buffer.retainedReferences)return;
+ // Unity may use unretained command buffers. Pin our encoded resources (below), not the buffer.
  double now=chartTime.load();if(!std::isfinite(now))return;
  std::vector<std::pair<Effect*,id<MTLRenderPipelineState>>>active;
  for(auto&e:current->effects)if(now>=e.start&&now<e.end){auto p=pipeline(e,metal.texture.pixelFormat);if(p)active.emplace_back(&e,p);}
@@ -59,7 +59,9 @@ void render(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable){
    if(active.size()>1&&!scratch->b)scratch->b=[device newTextureWithDescriptor:d];
   }
   id<MTLTexture>a=scratch->a,b=scratch->b;
-  [buffer addCompletedHandler:^(id<MTLCommandBuffer>){scratch->busy=false;}];
+  auto keepSession=buffer.retainedReferences?std::shared_ptr<Session>{}:current;
+  id<CAMetalDrawable> keepDrawable=buffer.retainedReferences?nil:metal;
+  [buffer addCompletedHandler:^(id<MTLCommandBuffer>){(void)keepSession;(void)keepDrawable;scratch->busy=false;}];
   if(!a||(active.size()>1&&!b)){if(logged.insert("allocation").second)report(@"Shader skipped: Metal scratch texture allocation failed");return;}
   id<MTLBlitCommandEncoder>copy=[buffer blitCommandEncoder];if(!copy)return;
   [copy copyFromTexture:target sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0) sourceSize:MTLSizeMake(target.width,target.height,1) toTexture:a destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0,0,0)];[copy endEncoding];
@@ -122,6 +124,9 @@ std::shared_ptr<Session>parse(NSString*folder,id<MTLDevice>compileDevice){
   else if(tag=='R'){if(in>>i)effects[i].range=true;}
   else if(tag=='K'){char kind;std::string name;int c;pmshader::Key k;if((in>>kind>>i>>name>>c>>k.start>>k.end>>k.a>>k.b)&&kind=='F'&&i>=0&&i<512&&c>=0&&c<4&&std::isfinite(k.start)&&std::isfinite(k.end)&&std::isfinite(k.a)&&std::isfinite(k.b))effects[i].tracks[unhex(name)][c].push_back(k);}
  }
+ // An extra.json can schedule the same source in many separate beat ranges.
+ // Share only the immutable material and its pipeline cache within this session.
+ std::map<std::string,size_t> materials;
  for(auto&item:effects){auto&e=item.second;
   if(e.name.empty())continue;
   NSMutableDictionary*entry=[@{@"index":@(e.index),@"shader":[NSString stringWithUTF8String:e.name.c_str()]?:@"",@"scope":e.range?@"targetRange":e.global?@"global":@"chart-only",@"status":@"pending"}mutableCopy];[session->compatibility addObject:entry];
@@ -129,6 +134,12 @@ std::shared_ptr<Session>parse(NSString*folder,id<MTLDevice>compileDevice){
   // effects to HUD/UI just to claim they are supported.
   if(!e.global||e.range){entry[@"status"]=@"unsupported-scope";entry[@"reason"]=@"Requires a verified pre-HUD/layer render target; the current hook receives the final drawable.";report([NSString stringWithFormat:@"Shader %d %@ skipped: %@ boundary not yet available",e.index,[NSString stringWithUTF8String:e.name.c_str()],e.range?@"targetRange":@"chart-only"]);continue;}
   try{
+   auto cached=materials.find(e.name);
+   if(cached!=materials.end()){
+    const auto &m=session->effects[cached->second];
+    e.source=m.source;e.fullCompiler=m.fullCompiler;e.full=m.full;e.defaultUniforms=m.defaultUniforms;e.uniformScratch=e.defaultUniforms;
+    e.library=m.library;e.pipelines=m.pipelines;
+   }else{
    std::string source;
    if(e.name[0]=='/'){
     NSString*root=[[folder stringByAppendingPathComponent:@"extensions"] stringByResolvingSymlinksInPath];NSString*rel=[NSString stringWithUTF8String:e.name.substr(1).c_str()];
@@ -141,12 +152,14 @@ std::shared_ptr<Session>parse(NSString*folder,id<MTLDevice>compileDevice){
    // Keep the proven preset path; imported custom GLSL uses the real compiler.
    e.fullCompiler=e.name[0]=='/';
    if(e.fullCompiler){e.full=pmfullshader::compile(source);e.defaultUniforms=pmfullshader::defaults(e.full);e.uniformScratch=e.defaultUniforms;}else e.source=pmshader::translate(source);
-   for(auto&track:e.tracks)for(auto&channel:track.second)std::stable_sort(channel.begin(),channel.end(),[](const auto&a,const auto&b){return a.start<b.start;});
    NSError*error=nil;MTLCompileOptions*options=[MTLCompileOptions new];options.fastMathEnabled=NO;
    std::string metalSource=e.fullCompiler?e.full.msl:e.source.msl;
 
    e.library=[compileDevice newLibraryWithSource:[NSString stringWithUTF8String:metalSource.c_str()] options:options error:&error];
    if(!e.library){entry[@"status"]=@"metal-compile-failed";entry[@"reason"]=error.localizedDescription?:@"No Metal library";report([NSString stringWithFormat:@"Shader %d %@ compile failed: %@",e.index,[NSString stringWithUTF8String:e.name.c_str()],error.localizedDescription]);continue;}
+   materials.emplace(e.name,session->effects.size());
+   }
+   for(auto&track:e.tracks)for(auto&channel:track.second)std::stable_sort(channel.begin(),channel.end(),[](const auto&a,const auto&b){return a.start<b.start;});
    entry[@"status"]=@"compiled";entry[@"uniforms"]=@(e.fullCompiler?e.full.uniforms.size():e.source.uniforms.size());entry[@"compiler"]=e.fullCompiler?@"glslang-SPIRV-Cross":@"preset-compatibility";session->effects.push_back(std::move(e));
   }catch(const std::exception&error){entry[@"status"]=@"unsupported-source";entry[@"reason"]=[NSString stringWithUTF8String:error.what()]?:@"Source conversion failed";report([NSString stringWithFormat:@"Shader %d %@ unsupported: %s",e.index,[NSString stringWithUTF8String:e.name.c_str()],error.what()]);}
  }
@@ -164,6 +177,9 @@ void PMMetalShadersLoad(NSString*folder){
  try{
   device=MTLCreateSystemDefaultDevice();if(!device){report(@"Shader unavailable: Metal device missing");return;}
   for(UIScene*scene in UIApplication.sharedApplication.connectedScenes)if([scene isKindOfClass:UIWindowScene.class])for(UIWindow*window in ((UIWindowScene*)scene).windows){CAMetalLayer*layer=findMetal(window.layer);if(layer&&layer.device==device){gameLayer=layer;break;}}
+  // 4.0.4 also ships with the legacy UnityAppController (no UIWindowScene).
+  if(!gameLayer){UIView *view=PMGameplayUnityView();CAMetalLayer *layer=view.window ? findMetal(view.layer) : nil;
+   if(layer && layer.device==device)gameLayer=layer;}
   if(!gameLayer){report(@"Shader unavailable: game CAMetalLayer not found");return;}
   savedFramebufferOnly=gameLayer.framebufferOnly;gameLayer.framebufferOnly=NO;install();
   // Only request a trace for a package whose declared effects need unavailable stages.
