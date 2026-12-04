@@ -1067,12 +1067,12 @@ bool dispatchModButton(P self){
  catch(const std::exception&e){lastError=std::string("MOD button: ")+e.what();NSLog(@"[PhiMod] %s",lastError.c_str());}
  return true; // Only an owned clone is consumed. All game buttons pass through.
 }
-void onPress(P self,P mi){if(pmpauseoffset::press(self))return;if(pmnativecoordinator::press(R(),self))return;if(dispatchModButton(self))return;
+void onPress(P self,P mi){if(pmnativecoordinator::press(R(),self))return;if(pmpauseoffset::press(self))return;if(dispatchModButton(self))return;
  auto stock=^{orig<VoidFn>(h::button)(self,mi);};
  if(!pmnativecoordinator::chapterPlay(R(),self,stock))stock();}
 void onPointerClick(P self,P event,P mi){
- if(pmpauseoffset::press(self,event))return;
  if(pmnativecoordinator::pointerClick(R(),self,event))return;
+ if(pmpauseoffset::press(self,event))return;
  if(pmchallengeresults::pointerClick(R(),self,event))return;
  try{if(pmunlock::selectorButtonBlocked(R(),self))return;}catch(const std::exception&e){diagf("Selector modal click: %s",e.what());return;}
  if(pmcontent::ownsDifficultyButton(self)){try{if(R().enumValue(R().call(event,"get_button"),"UnityEngine.EventSystems.PointerEventData.InputButton")==0)pmcontent::pressDifficultyButton(R(),self);}catch(const std::exception&e){diagf("Difficulty page click: %s",e.what());}return;}
@@ -1093,8 +1093,8 @@ void onPointerClick(P self,P event,P mi){
  orig<void(*)(P,P,P)>(h::buttonClick)(self,event,mi);
 }
 void onSubmit(P self,P event,P mi){
- if(pmpauseoffset::press(self))return;
  if(pmnativecoordinator::press(R(),self))return;
+ if(pmpauseoffset::press(self))return;
  if(dispatchModButton(self))return;
  // Retail OnSubmit does not read BaseEventData; preserve its pressed-state tail.
  if(pmnativecoordinator::chapterPlay(R(),self,^{orig<void(*)(P,P,P)>(h::buttonSubmit)(self,nullptr,mi);}))return;

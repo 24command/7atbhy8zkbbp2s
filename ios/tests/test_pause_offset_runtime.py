@@ -52,8 +52,8 @@ class PauseOffsetRuntime(unittest.TestCase):
         owns=runtime.split('bool owns(P progress)',1)[1].split('\n}',1)[0]
         self.assertLess(owns.index('!bound(progress)'),owns.index('r.alive('))
         for name in ('onPress','onPointerClick','onSubmit'):
-            start=hook.index('void '+name+'('); body=hook[start:hook.index('return;',start)]
-            self.assertIn('pmpauseoffset::press(self',body)
+            start=hook.index('void '+name+'('); body=hook[start:hook.index('pmpauseoffset::press(self',start)+len('pmpauseoffset::press(self')]
+            self.assertLess(body.index('pmnativecoordinator::'),body.index('pmpauseoffset::press(self'))
         store=(SRC/'PMPauseOffset.mm').read_text(encoding='utf8')
         eligible=store.split('bool eligible() {',1)[1].split('\n}',1)[0]
         self.assertLess(eligible.index('!pmchartoffset::bound(pc)'),eligible.index('r.get<bool>(pc'))
