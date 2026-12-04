@@ -482,6 +482,15 @@ void updateStoryPresentation(P pc){
   pmstory::present(playing?r.get<float>(pc,"nowTime"):NAN);
  }catch(const std::exception &e){diagf("Story cue update: %s",e.what());clearDoorPresentation();}
 }
+// Level.Start marks the chart backdrop DontDestroyOnLoad. The stock LevelBreak
+// coroutine retires GameInformation.background (4.0.4: 0x1594f68..0x1594fa0).
+// A direct HP loss -> list has no such coroutine. Do this under the black frame,
+// before SongSelector can adopt the old field; never destroy a shared blur texture.
+void retireLostChartBackground(Runtime &r){
+ P game=r.mainGame();P old=r.get<P>(game,"background");if(!old)return;
+ if(r.alive(old))r.stat(r.type("UnityEngine","Object"),"Destroy",{"UnityEngine.Object"},{old});
+ if(old==r.get<P>(game,"background"))r.put<P>(game,"background",nullptr);
+}
 void onProgressUpdate(P self,P mi){
  if(pmnativeblackplay::blockProgress(R(),self))return;
  if(pmextrasong::block(R(),self))return;
@@ -499,7 +508,7 @@ void onProgressUpdate(P self,P mi){
     if(course){
      if(pmchallenge::variable())pmchallenge::restoreList(r,pmchallenge::cursor+1);
      pmhp::finishChallenge(r,self);pmchallenge::atResult=true;
-    }
+    }else retireLostChartBackground(r);
     levelOverStarted=true;
     diagf(course?"HP course failure: loading ChallengeModeOver":"HP failure ready; returning to SongSelector");
     r.stat(r.type("UnityEngine.SceneManagement","SceneManager"),"LoadScene",{"System.String"},{r.string_new(course?"ChallengeModeOver":"SongSelector")});

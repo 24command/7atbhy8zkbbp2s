@@ -400,6 +400,12 @@ public static class Marshal // TypeDefIndex: 3
   self.assertIn('guard.store(true)',section)
   self.assertIn('return;',section.split('"LoadScene"',1)[1].split('}catch',1)[0])
   self.assertNotIn('"LevelBreak"',section);self.assertNotIn('pmhp::finish(',section)
+  self.assertLess(section.index('if(!pmhp::failureReady'),section.index('else retireLostChartBackground(r)'))
+  self.assertLess(section.index('else retireLostChartBackground(r)'),section.index('"LoadScene"'))
+  retire=s.split('void retireLostChartBackground(',1)[1].split('void onProgressUpdate(',1)[0]
+  self.assertIn('if(r.alive(old))',retire)
+  self.assertLess(retire.index('"Destroy"'),retire.index('if(old==r.get<P>(game,"background"))'))
+  self.assertIn('r.put<P>(game,"background",nullptr)',retire)
   self.assertNotIn('"LevelOver"',section);self.assertNotIn('"StartCoroutine"',section)
   hp=(ROOT/'PhiMod/Sources/PMHPLife.mm').read_text(encoding='utf8')
   fallback=hp.split('void showFallbackFlash()',1)[1].split('bool active()',1)[0]
