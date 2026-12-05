@@ -7,6 +7,13 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <mach-o/dyld.h>
+#import <mach-o/loader.h>
+#import <mach/vm_prot.h>
+#if __has_feature(ptrauth_calls)
+#import <ptrauth.h>
+#endif
+#import "PMMetalPresentRoute.h"
 #include "../Core/PMShaderSource.hpp"
 #include "../Core/PMFullShaderCompiler.hpp"
 #include <atomic>
@@ -38,18 +45,26 @@ struct Params {float clock[4];float values[64][4];};
 // Invoked on Unity's render thread on the SAME buffer immediately before its
 // scheduled present. Retained command buffers retain temporary textures until
 // GPU completion. Never wait for the GPU or read pixels back to the CPU.
-void render(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable){
+void render(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable,unsigned expectedGeneration){
  if(preloadHold.load()||(!enabled.load()&&!PMHUDNoiseTracking())||!drawable||![drawable conformsToProtocol:@protocol(CAMetalDrawable)])return;
  std::lock_guard<std::mutex>guard(stateLock);
  id<CAMetalDrawable>metal=(id<CAMetalDrawable>)drawable;
- if(metal.layer!=gameLayer||buffer.device!=device)return;
+ if(expectedGeneration!=generation.load())return;
+ if(metal.layer!=gameLayer||buffer.device!=device){if(logged.insert("other-surface").second)report(@"Metal presentation ignored: drawable layer/device differs from the attached Unity surface");return;}
  // Present variants may forward to one another. Stamp only a matched gameplay drawable.
  static char stampKey; NSNumber*stamp=objc_getAssociatedObject(buffer,&stampKey);unsigned token=generation.load();
  if(stamp&&stamp.unsignedIntValue==token)return;
  objc_setAssociatedObject(buffer,&stampKey,@(token),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
  // Unity may use unretained command buffers. Pin our encoded resources (below), not the buffer.
  double now=chartTime.load();if(!std::isfinite(now))return;
- if(metal.texture.framebufferOnly){if(logged.insert("framebuffer").second)report(@"Shader deferred: drawable remains framebufferOnly");return;}
+ if(metal.texture.framebufferOnly){
+  if(logged.insert("framebuffer").second){
+   report(@"Shader deferred: Unity drawable is framebufferOnly; requesting a readable next drawable");
+   CAMetalLayer *matched=metal.layer;
+   dispatch_async(dispatch_get_main_queue(),^{if(expectedGeneration==generation.load()&&gameLayer==matched)matched.framebufferOnly=NO;});
+  }
+  return;
+ }
  // The region graph uses the composed game image (HUD included). Global F/K
  // effects then sample its output even if no skin frame was ready this tick.
  PMHUDNoiseRender(buffer,metal);
@@ -100,20 +115,21 @@ void render(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable){
   if(logged.insert("rendered").second)report(@"RPE Metal shader rendered on game drawable");
  }@catch(NSException*e){enabled=false;report([NSString stringWithFormat:@"Metal shader rendering disabled after exception: %@",e.reason]);}
 }
-void safeRender(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable){
+void safeRender(id<MTLCommandBuffer>buffer,id<MTLDrawable>drawable,unsigned expectedGeneration){
  if(traceEnabled.load()){@try{tracePresent(buffer,drawable);}@catch(NSException*exception){(void)exception;traceEnabled=false;}}
  if(preloadHold.load()||(!enabled.load()&&!PMHUDNoiseTracking()))return;
  @autoreleasepool { @try {
-  try{render(buffer,drawable);}catch(const std::exception&e){enabled=false;report([NSString stringWithFormat:@"Shader rendering stopped: %s",e.what()]);}
+  try{render(buffer,drawable,expectedGeneration);}catch(const std::exception&e){enabled=false;report([NSString stringWithFormat:@"Shader rendering stopped: %s",e.what()]);}
  }@catch(NSException*e){enabled=false;report([NSString stringWithFormat:@"Shader presentation exception: %@",e.reason]);} }
 }
+#include "PMMetalScheduledPresent.inc"
 void installHook(Class c,SEL selector,IMP replacement){Method m=class_getInstanceMethod(c,selector);if(!m)throw std::runtime_error("Metal presentation method missing");if(!class_addMethod(c,selector,replacement,method_getTypeEncoding(m)))method_setImplementation(class_getInstanceMethod(c,selector),replacement);}
 void installBufferClass(Class c){
  SEL encode=@selector(renderCommandEncoderWithDescriptor:);IMP originalEncode=class_getMethodImplementation(c,encode);
  if(originalEncode)installHook(c,encode,imp_implementationWithBlock(^id(id self,MTLRenderPassDescriptor*descriptor){tracePass(self,descriptor);return ((id(*)(id,SEL,MTLRenderPassDescriptor*))originalEncode)(self,encode,descriptor);}));
  SEL simple=@selector(presentDrawable:);IMP original=class_getMethodImplementation(c,simple);
- installHook(c,simple,imp_implementationWithBlock(^(id self,id drawable){safeRender(self,drawable);((void(*)(id,SEL,id))original)(self,simple,drawable);}));
- for(NSString*name in @[@"presentDrawable:atTime:",@"presentDrawable:afterMinimumDuration:"]){SEL selector=NSSelectorFromString(name);if(!class_getInstanceMethod(c,selector))continue;IMP orig=class_getMethodImplementation(c,selector);installHook(c,selector,imp_implementationWithBlock(^(id self,id drawable,double value){safeRender(self,drawable);((void(*)(id,SEL,id,double))orig)(self,selector,drawable,value);}));}
+ installHook(c,simple,imp_implementationWithBlock(^(id self,id drawable){safeRender(self,drawable,generation.load());((void(*)(id,SEL,id))original)(self,simple,drawable);}));
+ for(NSString*name in @[@"presentDrawable:atTime:",@"presentDrawable:afterMinimumDuration:"]){SEL selector=NSSelectorFromString(name);if(!class_getInstanceMethod(c,selector))continue;IMP orig=class_getMethodImplementation(c,selector);installHook(c,selector,imp_implementationWithBlock(^(id self,id drawable,double value){safeRender(self,drawable,generation.load());((void(*)(id,SEL,id,double))orig)(self,selector,drawable,value);}));}
  report([NSString stringWithFormat:@"Metal presentation hook installed: %@",NSStringFromClass(c)]);
 }
 void install(){
@@ -127,6 +143,7 @@ void install(){
  Class first=retained,second=unretained;
  for(Class p=unretained;p;p=class_getSuperclass(p))if(p==retained){first=unretained;second=retained;break;}
  for(Class c : {first, second}) if(!installed.count(c)){installBufferClass(c);installed.insert(c);}
+ installScheduledRoute(retained,unretained);
  installedDevice=device;
 }
 std::shared_ptr<Session>parse(NSString*folder,id<MTLDevice>compileDevice){
@@ -184,8 +201,14 @@ std::shared_ptr<Session>parse(NSString*folder,id<MTLDevice>compileDevice){
 static std::atomic<unsigned> preparingGeneration{0};
 void PMMetalShadersSetPreloadHold(bool held){preloadHold=held;}
 bool PMMetalShadersPreparing(){unsigned p=preparingGeneration.load();return (p && p==generation.load())||PMHUDNoisePreparing();}
-void PMMetalShadersClear(){PMHUDNoiseClear();preparingGeneration=0;enabled=false;++generation;chartTime=-1000;std::lock_guard<std::mutex>guard(stateLock);current.reset();logged.clear();traceReset();if(gameLayer)gameLayer.framebufferOnly=savedFramebufferOnly;gameLayer=nil;}
-void PMMetalShadersTick(double time){chartTime=time;}
+void PMMetalShadersClear(){observeScheduled=false;PMHUDNoiseClear();preparingGeneration=0;enabled=false;++generation;chartTime=-1000;std::lock_guard<std::mutex>guard(stateLock);current.reset();logged.clear();traceReset();if(gameLayer)gameLayer.framebufferOnly=savedFramebufferOnly;gameLayer=nil;}
+void PMMetalShadersTick(double time){
+ chartTime=time;
+ // Keep one actionable checkpoint in the exported tail, rather than a log line per frame.
+ static unsigned lastToken=0;if(observeScheduled.load() && time>=5 && lastToken!=generation.load()){
+  lastToken=generation.load();report([NSString stringWithFormat:@"Metal main display handoff: registered=%u consumed=%u",scheduledSeen.load(),commitSeen.load()]);
+ }
+}
 void PMMetalShadersLoad(NSString*folder){
  PMMetalShadersClear();if(!folder.length)return;
  NSString*effects=[NSString stringWithContentsOfFile:[folder stringByAppendingPathComponent:@"effects.tsv"] encoding:NSUTF8StringEncoding error:nil];BOOL hasEffects=[effects hasPrefix:@"F "]||[effects containsString:@"\nF "];
@@ -224,7 +247,7 @@ void PMMetalShadersLoad(NSString*folder){
    if(!ambiguous)gameLayer=candidate;
   }
   if(!gameLayer){report(@"Shader unavailable: game CAMetalLayer not found");return;}
-  savedFramebufferOnly=gameLayer.framebufferOnly;gameLayer.framebufferOnly=NO;install();
+  savedFramebufferOnly=gameLayer.framebufferOnly;gameLayer.framebufferOnly=NO;install();scheduledSeen=0;commitSeen=0;observeScheduled=(mainPresentInvoke.load()!=0);
   if(hasNoiseSkin)PMHUDNoiseBegin(folder,gameLayer);
   // Only request a trace for a package whose declared effects need unavailable stages.
   std::istringstream declarations(effects.UTF8String?:"");std::string declaration;bool needsStages=false;
