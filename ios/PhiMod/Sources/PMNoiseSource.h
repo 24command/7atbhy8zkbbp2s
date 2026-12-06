@@ -20,3 +20,6 @@ std::unique_ptr<const pmnoise::Chart> PMNoiseLoad(NSString *songFolder, NSString
 // exception during frame(); do not upload partial output on error. PMNoiseLoad
 // instead returns nullptr + NSError. frame buffers live until the next mutation;
 // copy them into renderer-owned staging storage before asynchronous use.
+
+// Decode only judgment geometry from the installed song root, independent of skin files.
+std::unique_ptr<const pmnoise::Chart> PMNoiseLoadGameplay(NSString *songFolder, NSError **error);

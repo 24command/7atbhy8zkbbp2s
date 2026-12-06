@@ -16,6 +16,8 @@
 - (BOOL)importURL:(NSURL*)url chapter:(NSString*)chapter error:(NSError**)error;
 - (NSURL*)exportSong:(NSString*)identifier error:(NSError**)error;
 - (NSURL*)exportChapter:(NSString*)identifier error:(NSError**)error;
+// NO keeps owned songs in pm_local. YES moves them to restorable song trash.
+- (BOOL)removeChapter:(NSString*)identifier trashOwnedSongs:(BOOL)trashOwnedSongs error:(NSError**)error;
 - (BOOL)removeSong:(NSString*)identifier error:(NSError**)error;
 - (BOOL)removeSongs:(NSArray<NSString*>*)identifiers error:(NSError**)error;
 - (BOOL)replaceImage:(NSURL*)url identifier:(NSString*)identifier error:(NSError**)error;

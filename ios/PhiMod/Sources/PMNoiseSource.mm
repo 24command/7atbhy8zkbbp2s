@@ -54,12 +54,13 @@ View json(NSString *path, NSUInteger limit) {
     return {value};
 }
 }
-std::unique_ptr<const pmnoise::Chart> PMNoiseLoad(NSString *songFolder, NSString *resourceRoot,
-                                                  NSString *bundledRoot, NSError **error) {
+static std::unique_ptr<const pmnoise::Chart> load(NSString *songFolder, NSString *resourceRoot,
+                                                  NSString *bundledRoot, NSError **error, bool gameplay) {
     try {
         @autoreleasepool {
             auto source = json(contained(songFolder, @"source.rpe.json"), 64u << 20);
             auto readConfig = [&](const std::string &skin) -> View {
+                if (gameplay) return {};
                 NSString *name = [NSString stringWithUTF8String:skin.c_str()];
                 NSString *rel = [name stringByAppendingPathComponent:@"config.json"];
                 auto *p = contained(resourceRoot ?: songFolder, rel);
@@ -86,4 +87,11 @@ std::unique_ptr<const pmnoise::Chart> PMNoiseLoad(NSString *songFolder, NSString
                                      }];
         return nullptr;
     }
+}
+
+std::unique_ptr<const pmnoise::Chart> PMNoiseLoad(NSString *folder, NSString *resources, NSString *bundle, NSError **error) {
+    return load(folder, resources, bundle, error, false);
+}
+std::unique_ptr<const pmnoise::Chart> PMNoiseLoadGameplay(NSString *folder, NSError **error) {
+    return load(folder, nil, nil, error, true);
 }

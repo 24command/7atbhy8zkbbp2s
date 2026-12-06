@@ -1,4 +1,5 @@
 #import "PMOSCheckpoint.h"
+#import "PMDeletionFiles.h"
 #import <CoreFoundation/CoreFoundation.h>
 
 #include <cerrno>
@@ -68,7 +69,7 @@ BOOL withWriteLock(NSString *root, NSError **error, BOOL (^operation)(NSError **
     NSString *path = [root stringByAppendingPathComponent:@"chapter-checkpoint.lock"];
     int fd;
     do {
-        fd = open(path.fileSystemRepresentation, O_CREAT | O_RDWR | O_EXLOCK | O_CLOEXEC, 0600);
+        fd = open(path.fileSystemRepresentation, O_CREAT | O_RDWR | O_EXLOCK | O_NOFOLLOW | O_CLOEXEC, 0600);
     } while (fd == -1 && errno == EINTR);
     if (fd == -1) {
         int code = errno;
@@ -114,5 +115,20 @@ BOOL PMOSClearCheckpoint(NSString *token) {
     return withWriteLock(root, nullptr, ^BOOL(NSError **) {
         if (![readEnvelope(root)[@"record"][@"token"] isEqual:token]) return NO;
         return [NSFileManager.defaultManager removeItemAtPath:checkpointPath(root) error:nullptr];
+    });
+}
+
+BOOL PMOSWithChapterCheckpoint(NSString *root, NSString *chapter, NSError **error,
+                               BOOL (^operation)(NSString *)) {
+    return withWriteLock(root, error, ^BOOL(NSError **lockError) {
+        NSString *path = checkpointPath(root);
+        BOOL exists = NO;
+        if (!PMDeletionCheck(root, path, S_IFREG, YES, &exists, lockError)) return NO;
+        if (!exists) return operation(nil);
+        NSData *data = [NSData dataWithContentsOfFile:path options:0 error:lockError];
+        if (!data) return NO;
+        NSDictionary *envelope = [NSPropertyListSerialization propertyListWithData:data options:0 format:nullptr error:nil];
+        NSDictionary *record = [envelope isKindOfClass:NSDictionary.class] ? envelope[@"record"] : nil;
+        return operation([record isKindOfClass:NSDictionary.class] && [chapter isEqual:record[@"chapter"]] ? path : nil);
     });
 }

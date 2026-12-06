@@ -28,6 +28,7 @@
 #include "PMPracticePreview.hpp"
 #include "PMContentRuntime.hpp"
 #include "PMRuntimeFeatures.hpp"
+#include "PMRPENBlocking.hpp"
 #include "PMUnlockRuntime.hpp"
 #include "../Core/PMFlowCore.hpp"
 #include "../Core/PMHoldTail.hpp"
@@ -101,19 +102,49 @@ void diagnoseNativeMiss(float code){
  }catch(const std::exception&e){diagf("Miss diagnostics failed: %s",e.what());}
 }
 uint32_t realtimeAccuracyRoot=0;P realtimeAccuracyOwner=nullptr,realtimeAccuracyText=nullptr;std::string realtimeAccuracyLast;
-void clearRealtimeAccuracy(Runtime&r){if(realtimeAccuracyRoot){P go=r.gchandle_get_target(realtimeAccuracyRoot);if(r.alive(go))r.stat(r.type("UnityEngine","Object"),"Destroy",{"UnityEngine.Object"},{go});r.gchandle_free(realtimeAccuracyRoot);}realtimeAccuracyRoot=0;realtimeAccuracyOwner=realtimeAccuracyText=nullptr;realtimeAccuracyLast.clear();diagf("Live ACC display cleared");}
+void clearRealtimeAccuracy(Runtime &r){
+ if(realtimeAccuracyRoot){
+  P go=r.gchandle_get_target(realtimeAccuracyRoot);
+  if(r.alive(go)){
+   // Destroy is deferred. Detach this child before a same-frame re-enable can clone it.
+   P tr=r.call(go,"get_transform");bool world=false;
+   r.call(tr,"SetParent",{"UnityEngine.Transform","System.Boolean"},{nullptr,&world});
+   r.stat(r.type("UnityEngine","Object"),"Destroy",{"UnityEngine.Object"},{go});
+  }
+  r.gchandle_free(realtimeAccuracyRoot);
+ }
+ realtimeAccuracyRoot=0;realtimeAccuracyOwner=realtimeAccuracyText=nullptr;realtimeAccuracyLast.clear();
+}
 void updateRealtimeAccuracy(Runtime&r,P score,bool enabled){
  if(!enabled){if(realtimeAccuracyRoot)clearRealtimeAccuracy(r);return;}
  P official=r.get<P>(score,"score");if(!r.alive(official))return;
  if(realtimeAccuracyOwner!=score&&realtimeAccuracyRoot)clearRealtimeAccuracy(r);
- if(!realtimeAccuracyRoot){P sourceTransform=r.call(official,"get_transform"),parent=r.call(sourceTransform,"get_parent"),sourceGo=r.call(official,"get_gameObject");bool world=false;P clone=r.stat(r.type("UnityEngine","Object"),"Instantiate",{"UnityEngine.Object","UnityEngine.Transform","System.Boolean"},{sourceGo,parent,&world});if(!clone)throw std::runtime_error("Could not clone score label for live ACC");uint32_t root=r.gchandle_new(clone,false);try{
-  r.call(clone,"set_name",{"System.String"},{r.string_new("PhiMod_LiveAccuracy")});P label=r.component(clone,r.type("UnityEngine.UI","Text"));if(!r.alive(label))throw std::runtime_error("Cloned score label has no Text component");
-  P sourceRect=r.call(official,"get_rectTransform"),rect=r.call(label,"get_rectTransform");V2 middle{.5f,.5f};for(const char*name:{"set_anchorMin","set_anchorMax","set_pivot"})r.call(rect,name,{"UnityEngine.Vector2"},{&middle});
-  V2 oldSize=r.unbox<V2>(r.call(sourceRect,"get_sizeDelta")),position=r.unbox<V2>(r.call(sourceRect,"get_anchoredPosition"));int oldFont=r.unbox<int>(r.call(official,"get_fontSize")),font=std::max(10,(int)std::lround(oldFont*.42));V2 size{oldSize.x,std::max(14.f,font*1.6f)};position.y-=oldSize.y*.72f+size.y*.48f;
-  r.call(rect,"set_sizeDelta",{"UnityEngine.Vector2"},{&size});r.call(rect,"set_anchoredPosition",{"UnityEngine.Vector2"},{&position});bool no=false;int align=4;
-  r.call(label,"set_fontSize",{"System.Int32"},{&font});r.call(label,"set_resizeTextForBestFit",{"System.Boolean"},{&no});r.call(label,"set_raycastTarget",{"System.Boolean"},{&no});r.call(label,"set_alignment",{"UnityEngine.TextAnchor"},{&align});
-  Color tint=r.unbox<Color>(r.call(official,"get_color"));r.call(label,"set_color",{"UnityEngine.Color"},{&tint});realtimeAccuracyText=label;realtimeAccuracyOwner=score;realtimeAccuracyRoot=root;diagf("Live ACC display attached to native score HUD");
- }catch(...){r.gchandle_free(root);throw;}}
+ if(!realtimeAccuracyRoot){
+  P source=r.call(official,"get_rectTransform"), sourceGo=r.call(official,"get_gameObject");bool world=false;
+  P clone=r.stat(r.type("UnityEngine","Object"),"Instantiate",{"UnityEngine.Object","UnityEngine.Transform","System.Boolean"},{sourceGo,source,&world});
+  if(!clone)throw std::runtime_error("Could not clone score label for live ACC");
+  uint32_t root=r.gchandle_new(clone,false);
+  try{
+   r.call(clone,"set_name",{"System.String"},{r.string_new("PhiMod_LiveAccuracy")});
+   P label=r.component(clone,r.type("UnityEngine.UI","Text"));if(!r.alive(label))throw std::runtime_error("Cloned score label has no Text component");
+   P rect=r.call(label,"get_rectTransform");
+   // Both stock score variants are MiddleRight in a 400x100 rect with a 50-unit font.
+   // Stretch horizontally across that same rect. Its right edge follows native HUD motion.
+   V2 left{0,.5f},right{1,.5f},topRight{1,1};V3 one{1,1,1},zero{};
+   r.call(rect,"set_localScale",{"UnityEngine.Vector3"},{&one});
+   r.call(rect,"set_localEulerAngles",{"UnityEngine.Vector3"},{&zero});
+   r.call(rect,"set_anchorMin",{"UnityEngine.Vector2"},{&left});r.call(rect,"set_anchorMax",{"UnityEngine.Vector2"},{&right});
+   r.call(rect,"set_pivot",{"UnityEngine.Vector2"},{&topRight});
+   int scoreFont=r.unbox<int>(r.call(official,"get_fontSize")),font=std::max(10,(int)std::lround(scoreFont*.42));
+   V2 size{0,font*1.6f};V3 position{0,-scoreFont*.5f-2.f,0};
+   r.call(rect,"set_sizeDelta",{"UnityEngine.Vector2"},{&size});r.call(rect,"set_anchoredPosition3D",{"UnityEngine.Vector3"},{&position});
+   bool no=false;int upperRight=2;
+   r.call(label,"set_fontSize",{"System.Int32"},{&font});r.call(label,"set_resizeTextForBestFit",{"System.Boolean"},{&no});
+   r.call(label,"set_raycastTarget",{"System.Boolean"},{&no});r.call(label,"set_alignment",{"UnityEngine.TextAnchor"},{&upperRight});
+   realtimeAccuracyText=label;realtimeAccuracyOwner=score;realtimeAccuracyRoot=root;
+   diagf("Live ACC display attached to native score HUD");
+  }catch(...){r.stat(r.type("UnityEngine","Object"),"Destroy",{"UnityEngine.Object"},{clone});r.gchandle_free(root);throw;}
+ }
  int p=r.get<int>(score,"perfect"),g=r.get<int>(score,"good"),b=r.get<int>(score,"bad"),m=r.get<int>(score,"miss"),judged=p+g+b+m;double accuracy=judged>0?100.0*(p+.65*g)/judged:100.0;char text[32];snprintf(text,sizeof(text),"%.2f%%",accuracy);bool visible=r.unbox<bool>(r.call(official,"get_isActiveAndEnabled"));r.call(realtimeAccuracyText,"set_enabled",{"System.Boolean"},{&visible});if(realtimeAccuracyLast!=text){r.text(realtimeAccuracyText,text);realtimeAccuracyLast=text;}
 }
 struct PlaybackJudgeScope{Runtime&r;explicit PlaybackJudgeScope(Runtime&value):r(value){pmpractice::judgeRateEnter(r);}~PlaybackJudgeScope(){pmpractice::judgeRateLeave();}};
@@ -293,7 +324,7 @@ void onAwake(P self,P mi){
  diagf("LevelControl.Awake enter");
  if(PMSongInterruptionPending())songinterruption::nativeHost.launch("Awake pending",self);
  try{pmcontent::levelBegin(R());}catch(const std::exception&e){diagf("Content begin: %s",e.what());}
- try{pmfeatures::levelBegin(R(),self);}catch(const std::exception&e){diagf("Feature begin: %s",e.what());}
+ try{pmrpen::clear(R());pmfeatures::levelBegin(R(),self);}catch(const std::exception&e){diagf("Feature begin: %s",e.what());}
  try{pmunlock::clear(R());}catch(const std::exception&e){diagf("Unlock cleanup: %s",e.what());}
  progressUpdateCalls=judgeUpdateCalls=0;lastProgressHeartbeat=lastJudgeHeartbeat={};diagHaveState=false;
  // A latch survives OnDestroy, disabled switches and the entire result screen.
@@ -339,7 +370,7 @@ void onDestroy(P self,P mi){
   resultPresented=false;levelOverStarted=false;loadingMaskCleared=false;judgeUpdateSeen=false;
   try{pmhp::clear(R());pmmodes::clear(R());pmpractice::clear(R());}catch(const std::exception&e){fault(e);}
   resetChartRegistration();
-  try{pmfeatures::levelEnd(R());pmunlock::clear(R());pmcontent::levelEnd(R());}catch(const std::exception&e){diagf("Content/feature cleanup: %s",e.what());}
+  try{pmrpen::clear(R());pmfeatures::levelEnd(R());pmunlock::clear(R());pmcontent::levelEnd(R());}catch(const std::exception&e){diagf("Content/feature cleanup: %s",e.what());}
   orig<VoidFn>(h::levelDestroy)(self,mi);
   diagf("LevelControl.OnDestroy returned");
 }
@@ -567,6 +598,7 @@ void onJudgeUpdate(P self,P mi){
   auto &r=R();PlaybackJudgeScope rate(r);
   songinterruption::PauseFence terminalFence;
   StoryPauseScope pause(r,self,true,pmstory::blocksPause,pmsecretcourse::pauseOwner());
+  pmrpen::beginJudge();
   pmcontent::judgeWithHudPause(r,self,mi,orig<VoidFn>(h::judgeUpdate));
  }
  if(songinterruption::tick(songinterruption::Entry::Judge,self))return;
@@ -817,6 +849,10 @@ void onLevelInformation(P self,P mi){
  if(!broken){
   try{pmmodes::afterInformation(R(),self);}catch(const std::exception&e){fault(e);}
   try{pmcontent::afterChart(R(),self);}catch(const std::exception&e){diagf("Storyboard setup: %s",e.what());}
+  try{
+   if(frozenOptions.noise || frozenOptions.clearNoise) pmrpen::clear(R());
+   else pmrpen::install(R(),self);
+  }catch(const std::exception&e){diagf("RPEN blocking setup: %s",e.what());}
   try{pmfeatures::afterChart(R(),self);}catch(const std::exception&e){diagf("Feature setup: %s",e.what());}
   pmnativeblackplay::levelInformationReady(R(),self);
   try{pmcontent::difficultyIntro(R(),self);}catch(const std::exception&e){diagf("Difficulty intro: %s",e.what());}
@@ -915,7 +951,8 @@ P onSkinInstantiate(P original,P mi){P clone=orig<P(*)(P,P)>(h::skinInstantiate)
 template<h::Index I>void onSkinSound(P self,int index,P mi){if(ready&&!broken&&[NSThread isMainThread])try{if(pmfeatures::playSkinSound(R(),self,index))return;}catch(const std::exception&e){diagf("Skin hitsound: %s",e.what());}orig<void(*)(P,int,P)>(I)(self,index,mi);}
 bool onBlocking(P self,V2 point,P*out,P mi){
  if(applying())try{bool handled=false;bool value=pmmodes::blocking(R(),{point.x,point.y},out,handled);if(handled)return value;}catch(const std::exception&e){fault(e);}
- return orig<bool(*)(P,V2,P*,P)>(h::blocking)(self,point,out,mi);
+ if(orig<bool(*)(P,V2,P*,P)>(h::blocking)(self,point,out,mi))return true;
+ return ready && !broken && pmrpen::blocking(R(),self,point.x,point.y,out);
 }
 void onBlockLate(P self,P mi){orig<VoidFn>(h::blockLate)(self,mi);if(applying())try{pmmodes::late(R(),self);}catch(const std::exception&e){fault(e);}}
 void onHoldMove(P self,P mi){

@@ -107,6 +107,13 @@ NSDictionary*rpe(NSDictionary*input){
   [out addObject:@{ @"bpm":@120,@"notesAbove":above,@"notesBelow":below,@"speedEvents":speeds,@"judgeLineMoveEvents":move,@"judgeLineRotateEvents":rotate,@"judgeLineDisappearEvents":alpha,@"pmDecor":decor }];
  }
  NSMutableDictionary *result=[@{ @"formatVersion":@3,@"offset":@(number(input[@"META"][@"offset"])/1000),@"judgeLineList":out,@"blockAreaList":@[],@"pmFormat":@"RPE" } mutableCopy];
+ // Record this while the source RPE is already parsed. Charts exported by an
+ // older release may lack the hint, so preserve the distinction from false.
+ bool gameplayNoise=false;
+ for(id area in array(input[@"blockAreaList"])){
+  if([area isKindOfClass:NSDictionary.class] && (area[@"bottomLeft"] || area[@"topRight"]) && array(area[@"activeIntervals"]).count){gameplayNoise=true;break;}
+ }
+ result[@"pmHasNoiseGameplay"]=@(gameplayNoise);
  // RPEN skins belong to indexed block geometry in the chart viewport. They
  // Keep their own geometry and pass graph even when sampling the composed HUD.
  for(id layer in array(input[@"noiseAreaLayers"])){

@@ -125,8 +125,10 @@ clang++ -std=c++17 -fobjc-arc -framework Foundation "$ROOT/tests/PMContentHostTe
 clang++ -std=c++17 -fobjc-arc -framework Foundation "$ROOT/tests/PMUnlockProgressTest.mm" "$ROOT/PhiMod/Sources/PMUnlockProgress.mm" -o "$OUT/unlock"
 "$OUT/unlock"
 
-clang++ -std=c++17 -fobjc-arc -framework Foundation "$ROOT/tests/PMTrashStoreTest.mm" -o "$OUT/trash"
+clang++ -std=c++17 -fobjc-arc -DPMOS_CHECKPOINT_HOST_TEST -framework Foundation -framework CoreFoundation \
+  "$ROOT/tests/PMTrashStoreTest.mm" "$ROOT/PhiMod/Sources/PMOSCheckpoint.mm" "$ROOT/PhiMod/Sources/PMOSAuthorProgress.mm" -o "$OUT/trash"
 "$OUT/trash"
+python3 "$ROOT/tests/test_management_deletion_ui.py"
 
 clang++ -std=c++17 -fobjc-arc -framework Foundation "$ROOT/tests/PMOpacitySettingsTest.mm" "$ROOT/PhiMod/Sources/PMSettings.mm" -o "$OUT/opacity"
 "$OUT/opacity"

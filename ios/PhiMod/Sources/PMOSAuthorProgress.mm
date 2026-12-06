@@ -187,6 +187,28 @@ BOOL PMOSCachedChapterFlag(NSString *root, NSUInteger revision, NSString *chapte
     return self;
 }
 
+- (BOOL)withDeletionLock:(BOOL (^)(NSString *))operation error:(NSError **)error {
+    if (![NSFileManager.defaultManager createDirectoryAtPath:_directory withIntermediateDirectories:YES
+                                                  attributes:nil error:error]) return NO;
+    File directory(open(_directory.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+    int fd = -1;
+    if (directory.fd >= 0) do {
+        fd = openat(directory.fd, _lockName.UTF8String, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_EXLOCK, 0600);
+    } while (fd < 0 && errno == EINTR);
+    File lock(fd);
+    if (lock.fd < 0) {
+        if (error) *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil];
+        return NO;
+    }
+    if (!operation([_directory stringByAppendingPathComponent:_name])) return NO;
+    NSString *owner = _chapter.precomposedStringWithCanonicalMapping;
+    NSMutableDictionary *cache = flagSnapshots();
+    @synchronized (cache) { if ([_root isEqual:flagRoot]) [cache removeObjectForKey:owner]; }
+    NSMutableDictionary *versions = chapterRevisions();
+    @synchronized (versions) { versions[owner] = @(++authorRevision); }
+    return YES;
+}
+
 - (NSDictionary<NSString *, NSNumber *> *)snapshotValues {
     if (NSThread.isMainThread) return nil;
     File directory(open(_directory.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));

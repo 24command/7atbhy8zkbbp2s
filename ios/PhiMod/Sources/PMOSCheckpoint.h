@@ -16,4 +16,8 @@ FOUNDATION_EXPORT NSDictionary * _Nullable PMOSLastCheckpoint(void);
 // YES only when the record with this token was removed.
 FOUNDATION_EXPORT BOOL PMOSClearCheckpoint(NSString *token);
 
+// Supplies only a matching checkpoint path, under the same lock as checkpoint writers.
+FOUNDATION_EXPORT BOOL PMOSWithChapterCheckpoint(NSString *root, NSString *chapter, NSError **error,
+                                                 BOOL (^operation)(NSString * _Nullable path));
+
 NS_ASSUME_NONNULL_END

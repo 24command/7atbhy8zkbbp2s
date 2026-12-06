@@ -3,6 +3,10 @@
 #import "PMCoverImage.h"
 #import "PMContentStore.h"
 #import "PMAssetLayout.h"
+#import "PMDeletionFiles.h"
+#import "PMOSAuthorProgress.h"
+#import "PMOSCheckpoint.h"
+#import "PMChapterFacePreference.h"
 #import "PMChapterScript.h"
 #import "PMChapterArt.h"
 #import "PMChapterEditing.h"
@@ -169,7 +173,9 @@ BOOL writeText(NSString*value,NSString*p,NSError**e){NSData*d=[value dataUsingEn
 NSString*androidFormat(NSDictionary*chart){NSString*f=chart[@"pmFormat"];return [f isKindOfClass:NSString.class]&&f.length?f:@"Phigros v3";}
 NSString*hexUTF8(NSString*x){NSData*d=[x dataUsingEncoding:NSUTF8StringEncoding];const unsigned char*b=(const unsigned char*)d.bytes;NSMutableString*out=[NSMutableString new];for(NSUInteger i=0;i<d.length;i++)[out appendFormat:@"%02x",b[i]];return out.length?out:@"-";}
 NSUInteger noteCount(NSDictionary*chart,BOOL fake){NSUInteger n=0;for(NSDictionary*l in storeArray(chart[@"judgeLineList"]))for(NSString*side in @[@"notesAbove",@"notesBelow"])for(NSDictionary*x in storeArray(l[side]))if([x[@"pmFake"]boolValue]==fake)++n;return n;}
-BOOL writeConversionMetadata(NSDictionary*chart,NSString*folder,NSError**e){NSArray*w=[chart[@"pmWarnings"]isKindOfClass:NSArray.class]?chart[@"pmWarnings"]:@[];NSUInteger real=chart[@"pmRealNotes"]?[chart[@"pmRealNotes"]unsignedIntegerValue]:noteCount(chart,NO),fake=chart[@"pmFakeNotes"]?[chart[@"pmFakeNotes"]unsignedIntegerValue]:noteCount(chart,YES);NSDictionary*v=@{@"version":@15,@"rpenNoiseSkin":@([chart[@"pmHasNoiseSkin"] isEqual:@YES]),@"warnings":w,@"realNotes":@(real),@"fakeNotes":@(fake)};return writeJSONCompact(v,[folder stringByAppendingPathComponent:@"conversion.json"],e);}
+BOOL writeConversionMetadata(NSDictionary*chart,NSString*folder,NSError**e){NSArray*w=[chart[@"pmWarnings"]isKindOfClass:NSArray.class]?chart[@"pmWarnings"]:@[];NSUInteger real=chart[@"pmRealNotes"]?[chart[@"pmRealNotes"]unsignedIntegerValue]:noteCount(chart,NO),fake=chart[@"pmFakeNotes"]?[chart[@"pmFakeNotes"]unsignedIntegerValue]:noteCount(chart,YES);NSDictionary*v=@{@"version":@15,@"rpenNoiseSkin":@([chart[@"pmHasNoiseSkin"] isEqual:@YES]),@"warnings":w,@"realNotes":@(real),@"fakeNotes":@(fake)};if([chart[@"pmHasNoiseGameplay"] isKindOfClass:NSNumber.class]){
+ NSMutableDictionary *withGameplay=[v mutableCopy];withGameplay[@"rpenNoiseGameplay"]=chart[@"pmHasNoiseGameplay"];v=withGameplay;
+}return writeJSONCompact(v,[folder stringByAppendingPathComponent:@"conversion.json"],e);}
 BOOL writeSourceAudio(NSString*source,NSString*folder,NSError**e){if(!source.length||![NSFileManager.defaultManager fileExistsAtPath:source])return YES;AVAudioFile*input=[[AVAudioFile alloc]initForReading:[NSURL fileURLWithPath:source] error:nil];if(!input)return YES;NSString*ext=source.pathExtension.lowercaseString;if(![@[@"mp3",@"ogg",@"wav",@"flac"]containsObject:ext])return YES;NSString*name=[NSString stringWithFormat:@"audio.source.%@",ext],*dest=[folder stringByAppendingPathComponent:name];if(![source isEqualToString:dest]&&![[NSFileManager defaultManager]fileExistsAtPath:dest]&&![[NSFileManager defaultManager]copyItemAtPath:source toPath:dest error:e])return NO;NSDictionary*attrs=[[NSFileManager defaultManager]attributesOfItemAtPath:dest error:nil];NSNumber*bytes=attrs[NSFileSize]?:@0;NSDictionary*meta=@{@"extension":ext,@"rate":@((NSInteger)llround(input.processingFormat.sampleRate)),@"channels":@(input.processingFormat.channelCount),@"frames":@(input.length),@"format":@"encoded-audio-v1",@"file":name,@"bytes":bytes};return writeJSONCompact(meta,[folder stringByAppendingPathComponent:@"source-audio.json"],e);}
 void appendDecorExtras(NSMutableString*out,NSDictionary*decor,NSUInteger li){
  NSArray*controlNames=@[@"alphaControl",@"sizeControl",@"posControl",@"yControl"];
@@ -556,6 +562,7 @@ NSArray*remapSongOrder(NSArray*source,NSDictionary*songMap,NSSet*official,NSErro
 }
 
 #include "PMTrashStore.inc"
+#include "PMChapterDeletion.inc"
 
 - (NSURL*)exportSong:(NSString*)identifier error:(NSError**)error{NSDictionary*song=nil;for(NSDictionary*x in [self snapshot][@"songs"])if([x[@"id"]isEqualToString:identifier])song=x;if(!song){if(error)*error=err(@"Chart does not exist");return nil;}NSFileManager*f=NSFileManager.defaultManager;NSString*sourceFolder=[self asset:identifier],*stage=[[self.root stringByAppendingPathComponent:@"imports"]stringByAppendingPathComponent:NSUUID.UUID.UUIDString];@try{if(!copyTree(sourceFolder,stage,error))return nil;NSDictionary*chart=PMReadJSONFile([stage stringByAppendingPathComponent:@"chart.json"],0,error);if(!chart)return nil;NSMutableArray*all=[NSMutableArray new];for(NSString*rel in [f subpathsOfDirectoryAtPath:stage error:nil]){BOOL dir=NO;NSString*absolute=[stage stringByAppendingPathComponent:rel];[f fileExistsAtPath:absolute isDirectory:&dir];if(!dir)[all addObject:absolute];}NSString*source=locate(all,song[@"sourceMusic"],@[@"mp3",@"ogg",@"wav",@"flac",@"m4a",@"caf",@"pcm"],YES,error);if(!prepareAndroidSongFolder(stage,chart,source,error,true))return nil;if(!writeExportInfo(stage,song,source,error))return nil;stripIOSArtifacts(stage);NSString*out=[[self.root stringByAppendingPathComponent:@"exports"]stringByAppendingPathComponent:[identifier stringByAppendingString:@".zip"]];return PMCreateArchive(stage,out,error)?[NSURL fileURLWithPath:out]:nil;}@catch(NSException*exception){if(error)*error=err(exception.reason);return nil;}@finally{[f removeItemAtPath:stage error:nil];}}
 - (NSURL*)exportChapter:(NSString*)identifier error:(NSError**)error{

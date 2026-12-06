@@ -1,3 +1,4 @@
+#include "../Core/PMNoiseTouch.hpp"
 #import "PMNoiseFrameFeed.hpp"
 #include "../Core/PMNoiseDecode.hpp"
 #import <dispatch/dispatch.h>
@@ -97,30 +98,6 @@ gpu::InstalledSkin loadSkin(NSString *folder, NSDictionary *layer, NSString *bun
     return skin;
 }
 
-// rpe_next_block::blocked: exact-one inversion (not parity), per layer,
-// both regular AND touch-inset coverage. Ready/disabled never capture a touch.
-bool blocks(const std::vector<Zone> &zones, Point p, float aspect) {
-    bool normal[2]{};
-    unsigned inversions[2]{};
-    for (const auto &z : zones) {
-        if (z.state != Active)
-            continue;
-        float c = std::cos(z.angle), s = std::sin(z.angle);
-        float dx = float(p.x) - z.x, dy = (float(p.y) - z.y) / z.yScale;
-        float x = std::abs(c * dx + s * dy), y = std::abs(c * dy - s * dx);
-        float inset = .1f / aspect, sign = z.invert ? 1.f : -1.f;
-        float ix = std::min(inset / std::hypot(c, s * z.yScale), z.hx * .5f);
-        float iy = std::min(inset / std::hypot(s, c * z.yScale), z.hy * .5f);
-        for (int i = 0; i < 2; ++i)
-            if (x <= z.hx + i * sign * ix && y <= z.hy + i * sign * iy) {
-                if (z.invert)
-                    ++inversions[i];
-                else
-                    normal[i] = true;
-            }
-    }
-    return (normal[0] != (inversions[0] == 1)) && (normal[1] != (inversions[1] == 1));
-}
 std::optional<Point> world(const DownTouch &t, float aspect, const Projection *m, bool flipX) {
     double x = (2 * t.u - 1) * (flipX ? -1 : 1), y = (2 * t.v - 1) / aspect;
     if (!m)

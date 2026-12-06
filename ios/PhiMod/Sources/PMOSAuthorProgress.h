@@ -15,6 +15,8 @@ FOUNDATION_EXPORT BOOL PMOSCachedChapterFlag(NSString *root, NSUInteger libraryR
 // root is the absolute PhiMod store root. Initialization performs no disk I/O.
 - (nullable instancetype)initWithRoot:(NSString *)root chapter:(NSString *)chapter NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
+// Hold the chapter writer lock through the caller's removal or rollback of its plist.
+- (BOOL)withDeletionLock:(BOOL (^)(NSString *plistPath))operation error:(NSError **)error;
 
 // Synchronous worker-thread API. Keys are case-sensitive [A-Za-z0-9_.-]{1,64}.
 // A missing key succeeds with zero. On failure the output is left untouched.

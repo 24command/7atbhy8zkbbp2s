@@ -3,6 +3,7 @@
 // Usage: noise-test [rpe-next fixture directory [unpacked ConneC song folder]]
 #include "../PhiMod/Core/PMNoiseDecode.hpp"
 #include "../PhiMod/Core/PMNoiseMask.hpp"
+#include "../PhiMod/Core/PMNoiseTouch.hpp"
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <iostream>
@@ -47,6 +48,25 @@ template <class F> void rejects(F f) {
         return;
     }
     throw std::runtime_error("expected rejection");
+}
+void judgment() {
+    Area area{};
+    area.half = {270,270}; area.appear = 0; area.disappear = 10;
+    auto hit = [&](double time, Point p) {
+        auto z = area.sample(time, 1.5f);
+        return z && blocks({*z}, p, 1.5f);
+    };
+    check(!hit(2, {}), "visible with empty activeIntervals");
+    area.intervals.push_back({2,4,.5});
+    check(!hit(1.75, {}) && hit(2, {}) && !hit(4, {}) && hit(3, {}), "ready/start/end/backward seek");
+    check(!hit(3,{.39,0}), "inset margin");
+    auto z = *area.sample(2,1.5f), inv = z;
+    inv.invert = true;
+    check(blocks({inv},{},1.5f) && !blocks({z,inv},{},1.5f) && !blocks({inv,inv,inv},{},1.5f), "RPEN same-layer inversion");
+    TouchPlane plane{{4,1},{4,5},{2,1}};
+    auto p = plane.chartPoint({3,4},2,true);
+    check(p && p->x == -.5 && p->y == 0, "rotated native XY and mirrored input");
+    check(!plane.chartPoint({1,4},2,false) && !TouchPlane{}.chartPoint({},2,false), "letterbox/singular viewport");
 }
 void masks() {
     MaskScratch scratch;
@@ -181,6 +201,7 @@ void connec(const std::string &dir) {
     auto cfg = read(dir + "/shader/NoiseField/config.json");
     auto c = load(read(dir + "/source.rpe.json"), &cfg);
     check(c.layers.size() == 1 && c.layers[0].areas.size() == 1108, "sample layer");
+    for (auto &a : c.layers[0].areas) check(a.intervals.empty(), "ConneC has no interval capable of capturing a finger");
     Frame f;
     frame(c, 0, 2, 1920, 1080, f);
     auto original = f.mask.rgba;
@@ -223,8 +244,23 @@ void connec(const std::string &dir) {
     frame(c, 0, 2, 1920, 1080, f);
     check(original == f.mask.rgba, "seek mask determinism");
 }
+// Feed real host-side decoded geometry to the optional stock ARM64 pathway test.
+int stockFixture() {
+    auto chart = load(Json::parse(R"({"META":{"RPEVersion":230},"BPMList":[{"bpm":60,"startTime":[0,0,1]}],"blockAreaList":[{"bottomLeft":{"x":-180,"y":-180},"topRight":{"x":180,"y":180},"appearTime":[0,0,1],"disappearTime":[4,0,1],"activeIntervals":[{"startTime":[1,0,1],"endTime":[2,0,1]}]}]})"));
+    TouchPlane plane{{0,0},{1,0},{0,1}};
+    std::vector<Zone> zones;
+    double time, x, y;
+    while (std::cin >> time >> x >> y) {
+        sample(chart.layers.at(0),time,1,zones);
+        auto p = plane.chartPoint({x,y},1,false);
+        std::cout << (p && blocks(zones,*p,1)) << std::endl;
+    }
+    return 0;
+}
 int main(int argc, char **argv) {
     try {
+        if (argc == 2 && std::string(argv[1]) == "--stock-fixture") return stockFixture();
+        judgment();
         masks();
         parsing();
         if (argc > 1)
