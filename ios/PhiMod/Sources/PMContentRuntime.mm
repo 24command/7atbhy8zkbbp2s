@@ -12,6 +12,8 @@
 #include "../Core/PMCachedRPETrack.hpp"
 #include "../Core/PMCoverGeometry.hpp"
 #include "PMContentRuntime.hpp"
+#include "PMRPENBlocking.hpp"
+#include "../Core/PMMarkerName.hpp"
 #include "PMNativeOSGameplayPresentation.hpp"
 #import "PMNativeOSMojibake.h"
 #include "PMUnlockRuntime.hpp"
@@ -1200,6 +1202,16 @@ static void applyExactLevelInfo(Runtime &r,NSString *id,NSDictionary *custom,P i
 }
 void ensureVisualChart(Runtime&r){NSString*actual=gameplayChartID(r);if(actual&&[actual isEqualToString:levelID]&&currentChart)return;levelID=actual;lastCustom=actual.length>0;currentChart=nil;if(!actual)return;NSString*path=[[PMContentStore.shared asset:levelID]stringByAppendingPathComponent:@"chart.json"];NSData*d=[NSData dataWithContentsOfFile:path];currentChart=d?[NSJSONSerialization JSONObjectWithData:d options:0 error:nil]:nil;if(!currentChart)throw std::runtime_error("Custom visual chart missing");resourceSubdir=@"";for(NSDictionary*s in [PMContentStore.shared snapshot][@"songs"])if([s[@"id"]isEqualToString:levelID])resourceSubdir=s[@"resourceRoot"] ?: @"";}
 void beforeChart(Runtime&r,P level){beforeInformation(r,level);}
+// Older conversions kept the guide filename and wrote a false gameplay hint.
+// Check the already-loaded visual chart so ordinary songs never need a source rescan.
+bool hasLegacyMarkers(NSString *song) {
+ if(![levelID isEqualToString:song] || ![currentChart[@"pmFormat"] isEqualToString:@"RPE"])return false;
+ for(NSDictionary *line in currentChart[@"judgeLineList"]){
+  NSString *name=line[@"pmDecor"][@"Texture"];
+  if([name isKindOfClass:NSString.class] && pmnoise::markerKind(name.UTF8String)>=0)return true;
+ }
+ return false;
+}
 void afterChart(Runtime&r,P level){
  for(auto &slot:gameplayTextSlots){releaseGameplayText(r,slot);slot.failed=false;}
  clearHud(r);
@@ -1226,6 +1238,7 @@ void afterChart(Runtime&r,P level){
   // permanently transparent standard-line visuals (no storyboard/text content).
   bool inert=decor&&![decor[@"textEvents"]count]&&(!texture.length||[texture isEqualToString:@"line.png"])&&alpha.count;
   if(inert)for(NSDictionary*event in alpha){double a=[event[@"start"]doubleValue],b=[event[@"end"]doubleValue];if(!std::isfinite(a)||!std::isfinite(b)||a>0||b>0){inert=false;break;}}
+  if([currentChart[@"pmFormat"] isEqualToString:@"RPE"] && [texture isKindOfClass:NSString.class] && pmnoise::markerKind(texture.UTF8String)>=0)inert=true;
   if(inert)inertLineVisuals.insert((int)i);
  }
  log([NSString stringWithFormat:@"Content line visuals: total=%lu inert=%lu (native indices preserved)",(unsigned long)sourceLines.count,(unsigned long)inertLineVisuals.size()]);
@@ -1582,6 +1595,7 @@ void recoverSourceNotes(Runtime&r,P manager){
 }
 
 void visuals(Runtime&r,P progress){
+ pmrpen::markerFrame(r,progress);
  // Native mode rendering survives early returns; storyboard modifications are
  // independently rejected before HUD registration/binding/track evaluation.
  struct GameplayTextTail{Runtime&r;~GameplayTextTail(){gameplayPresentationFrame(r);}} gameplayTextTail{r};

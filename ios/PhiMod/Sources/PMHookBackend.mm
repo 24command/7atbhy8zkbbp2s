@@ -54,6 +54,7 @@ using pmbridge::Runtime;
 namespace h=phimod::hooks;
 __attribute__((used)) static const char PMGameplayProtocol[16]="PMGameplay-v2";
 __attribute__((used)) static const char PMGameplayBuild[]="PMGameplay-contract-v2-91-ios404";
+__attribute__((used)) static const char PMGameplayBuild405[]="PMGameplay-contract-v2-91-ios405";
 struct V3{float x,y,z;};
 struct V2{float x,y;};
 struct Color{float r,g,b,a;};
@@ -995,6 +996,7 @@ P onSkinInstantiate(P original,P mi){P clone=orig<P(*)(P,P)>(h::skinInstantiate)
 template<h::Index I>void onSkinSound(P self,int index,P mi){if(ready&&!broken&&[NSThread isMainThread])try{if(pmfeatures::playSkinSound(R(),self,index))return;}catch(const std::exception&e){diagf("Skin hitsound: %s",e.what());}orig<void(*)(P,int,P)>(I)(self,index,mi);}
 bool onBlocking(P self,V2 point,P*out,P mi){
  if(applying())try{bool handled=false;bool value=pmmodes::blocking(R(),{point.x,point.y},out,handled);if(handled)return value;}catch(const std::exception&e){fault(e);}
+ if(ready && !broken && pmrpen::ownsMarkerTouches(R(),self))return pmrpen::blocking(R(),self,point.x,point.y,out);
  if(orig<bool(*)(P,V2,P*,P)>(h::blocking)(self,point,out,mi))return true;
  return ready && !broken && pmrpen::blocking(R(),self,point.x,point.y,out);
 }
@@ -1221,10 +1223,10 @@ bool pmsecretcourse::backendReady(){return ready&&!broken;}
      if(c||d){if((c&&seg->initprot!=5)||(d&&seg->initprot!=3))throw std::runtime_error("Expected RX hook/RW state");if(sec->addr<seg->vmaddr||sec->size>seg->vmsize||sec->addr-seg->vmaddr>seg->vmsize-sec->size)throw std::runtime_error("Hook section outside segment");if(c)code=sec;else data=sec;}
     }}cursor+=cmd->cmdsize;
   }
-  if(!code||!data)throw std::runtime_error("UnityFramework has no PhiMod gameplay patches. Repackage from the original iOS 4.0.4 IPA with current tools; replacing PhiMod alone cannot install hooks.");
+  if(!code||!data)throw std::runtime_error("UnityFramework has no PhiMod gameplay patches. Repackage from the original iOS 4.0.4 or 4.0.5 IPA with current tools; replacing PhiMod alone cannot install hooks.");
   if(code->size!=32+(sizeof(h::Entry)+48)*h::Count||data->size!=sizeof(h::Slot)*h::Count){
    uint64_t installed=code->size>=32?(code->size-32)/(sizeof(h::Entry)+48):0;
-   throw std::runtime_error("UnityFramework/PhiMod hook mismatch: IPA has "+std::to_string(installed)+", framework requires "+std::to_string(h::Count)+". Repackage from original iOS 4.0.4 with current tools; do not replace only PhiMod.");
+   throw std::runtime_error("UnityFramework/PhiMod hook mismatch: IPA has "+std::to_string(installed)+", framework requires "+std::to_string(h::Count)+". Repackage from original iOS 4.0.4 or 4.0.5 with current tools; do not replace only PhiMod.");
   }
   auto base=reinterpret_cast<const uint8_t*>(r.imageHeader);auto desc=base+code->addr;uint32_t ver,count;uint64_t state;
   memcpy(&ver,desc+16,4);memcpy(&count,desc+20,4);memcpy(&state,desc+24,8);

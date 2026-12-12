@@ -4,6 +4,7 @@
 #include "../PhiMod/Core/PMNoiseDecode.hpp"
 #include "../PhiMod/Core/PMNoiseMask.hpp"
 #include "../PhiMod/Core/PMNoiseTouch.hpp"
+#include "../PhiMod/Core/PMStockMarker.hpp"
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <iostream>
@@ -257,9 +258,107 @@ int stockFixture() {
     }
     return 0;
 }
+void markerTests() {
+    check(markerKind("guide/ISSUBTRACT0.PNG") == 0 && markerKind("guide\\isSubtract1.png") == 1,
+          "marker basenames");
+    check(markerKind("isSubtract1.png.backup") == -1 && markerKind("myisSubtract0.png") == -1,
+          "ordinary textures");
+    check(load(Json::parse(R"({"judgeLineList":[{"Texture":"poster.png"},{"Texture":"line.png"}]})"))
+              .layers.empty(),
+          "ordinary lines");
+    auto source = Json::parse(
+        R"({"BPMList":[{"bpm":60,"startTime":[0,0,1]}],"judgeLineList":[{"Texture":"guide/isSubtract1.png","anchor":[0,0.5],"bpmfactor":2,"eventLayers":[null,{"speedEvents":[{"startTime":[0,0,1],"start":10},{"startTime":[1,0,1],"start":1},{"startTime":[2,0,1],"start":2},{"startTime":[3,0,1],"start":3},{"startTime":[4,0,1],"start":4}]}],"extended":{"scaleXEvents":[{"startTime":[0,0,1],"endTime":[1,0,1],"start":-1,"end":-1}],"colorEvents":[{"startTime":[0,0,1],"endTime":[4,0,1],"start":[255,0,0],"end":[0,0,255]}]}}]})");
+    auto chart = load(source);
+    auto &m = chart.layers.front().markers.front();
+    check(!m.at(1) && m.at(2)->times == std::array<float, 4>{2, 4, 6, 8} && !m.at(8), "recorder lifecycle");
+    check(m.sample(3.6, 1.5)->state == Ready && m.sample(4, 1.5)->state == Active &&
+              m.sample(6, 1.5)->state == Disabled,
+          "transition boundaries");
+    auto b = stockMarker(m, 4, 1.5, true);
+    check(b.zone && b.zone->tint == std::array<uint8_t, 3>{128, 0, 128} && std::abs(b.low.x - .5) < 1e-5,
+          "signed anchor, mirror and tint");
+    check(blocks({*b.zone, *b.zone, *b.zone}, {-.66, 0}, 1.5), "marker inverse parity");
+    auto &events = source["judgeLineList"][0]["eventLayers"][1];
+    events.erase("speedEvents");
+    events["alphaEvents"] = Json::parse(R"([{"startTime":[0,0,1],"endTime":[1,0,1],"start":0,"end":255}])");
+    auto fallback = load(source);
+    auto &a = fallback.layers.front().markers.front();
+    check(a.sample(.25, 1.5)->state == Disabled && a.sample(1.1, 1.5)->state == Active, "alpha fallback");
+}
 int main(int argc, char **argv) {
     try {
-        if (argc == 2 && std::string(argv[1]) == "--stock-fixture") return stockFixture();
+        if (argc == 2 && std::string(argv[1]) == "--stock-fixture")
+            return stockFixture();
+        if (argc == 3 && std::string(argv[1]) == "--markers") {
+            auto c = load(read(argv[2]));
+            check(c.layers.size() == 1 && c.layers.front().markers.size() == 6,
+                  "expected six DEINOS markers");
+            std::vector<Zone> zones;
+            const auto &layer = c.layers.front();
+            check(std::count_if(layer.markers.begin(), layer.markers.end(),
+                                [](const Marker &m) { return m.invert; }) == 2,
+                  "two subtract markers");
+            auto stock = Json::parse(stockList(layer.markers)).at("blockAreaList");
+            check(stock.size() == 6 && stock[2]["isSubtract"] && stock[3]["isSubtract"] &&
+                      !stock[0]["isSubtract"],
+                  "stock flags");
+            auto &preview = layer.markers[1];
+            check(preview.at(4. * 60 / 190)->code == 1 && preview.at(8. * 60 / 190)->code == 2,
+                  "beat 4 and 8 codes");
+            for (float aspect : {1.5f, 16.f / 9, 4.f / 3}) {
+                auto at = [&](double beat) { sample(layer, beat * 60 / 190, aspect, zones); };
+                auto blocked = [&](double x, double y) {
+                    return blocks(zones, {x / 675, y / 450 / aspect}, aspect);
+                };
+                at(4);
+                check(zones.empty(), "zero scale at preview start");
+                at(6);
+                check(zones.size() == 3 && zones.front().state == Disabled && !blocked(600, 0), "preview");
+                at(7);
+                check(zones.size() == 3 && zones.front().state == Ready && !blocked(600, 0), "ready");
+                at(8);
+                check(zones.empty(), "zero scale at activation");
+                at(8.5);
+                check(zones.size() == 3 && zones.front().state == Active && blocked(600, 0), "active");
+                at(39);
+                check(zones.size() == 3 && blocked(0, 0) && !blocked(0, 300) && !blocked(0, -280),
+                      "beat 39 touch");
+                std::cout << "beat 39 aspect " << aspect << " center=" << blocked(0, 0)
+                          << " upper=" << blocked(0, 300) << " lower=" << blocked(0, -280) << std::endl;
+                auto full = stockMarker(layer.markers[0], 39. * 60 / 190, aspect, false);
+                check(full.zone && full.zone->tint == std::array<uint8_t, 3>{255, 0, 255} &&
+                          std::abs(full.low.x) < 1e-5 && std::abs(full.high.y - 1) < 1e-5,
+                      "stock full area and magenta");
+                for (int i : {2, 3}) {
+                    auto hole = stockMarker(layer.markers[i], 39. * 60 / 190, aspect, false);
+                    float y = .5f + (i == 2 ? 300.f : -280.f) / 900;
+                    check(hole.zone && hole.zone->invert && hole.low.y < y && hole.high.y > y &&
+                              hole.low.x < .5 && hole.high.x > .5,
+                          "stock hole");
+                }
+                at(7);
+                check(!blocked(600, 0), "seek to preview");
+            }
+            // Sweep the complete PEZ, including repeated recorder codes and rotating strips.
+            unsigned visible = 0, rotated = 0;
+            for (int frame = 0; frame < 168.254 * 60; ++frame) {
+                double time = frame / 60.;
+                for (const auto &m : layer.markers) {
+                    auto block = stockMarker(m, time, 16.f / 9, false);
+                    if (!block.zone) continue;
+                    ++visible;
+                    if (std::abs(block.degrees) > .01) ++rotated;
+                    check(std::isfinite(block.degrees) && block.low.x < block.high.x &&
+                              block.low.y < block.high.y, "stock transform");
+                    check((block.times[1] <= time && time < block.times[2]) ==
+                              (block.zone->state == Active), "stock activation");
+                }
+            }
+            check(rotated > 0, "rotated stock blocks");
+            std::cout << visible << " visible marker samples, " << rotated << " rotated\n";
+            return 0;
+        }
+        markerTests();
         judgment();
         masks();
         parsing();

@@ -3,6 +3,8 @@
 namespace pmrpen {
 void install(pmbridge::Runtime &, void *level);
 void clear(pmbridge::Runtime &);
+void markerFrame(pmbridge::Runtime &, void *progress);
+bool ownsMarkerTouches(pmbridge::Runtime &, void *judge);
 void beginJudge();
 bool blocking(pmbridge::Runtime &, void *judge, float x, float y, void **out);
 }

@@ -19,6 +19,7 @@ void selectorLoadingFrame(pmbridge::Runtime&,void*selector);
 bool selectorVisualReady(pmbridge::Runtime&,void*selector);
 NSString*selectorThumbnailKey(NSString*identifier);
 NSString*gameplayChartID(pmbridge::Runtime&);
+bool hasLegacyMarkers(NSString *song);
 void selectorLoadingEnd(pmbridge::Runtime&,bool finishSelected);
 void prepareSelectorItems(pmbridge::Runtime&,void*selector);
 void selectorFrame(pmbridge::Runtime&,void*selector);

@@ -72,13 +72,20 @@ def main() -> None:
         raise RuntimeError(f"missing framework executable: {args.framework / 'PhiMod'}")
 
     binary = (args.framework / "PhiMod").read_bytes()
-    if b"PMGameplay-v1" in binary or any(marker not in binary for marker in (b"PMJudgeHook-v1", b"PMGameplay-v2", b"PMGameplay-contract-v2-91-ios404")):
+    from patch_judge_windows import parse, UUID, UUID405
+    markers = {UUID: b"PMGameplay-contract-v2-91-ios404",
+               UUID405: b"PMGameplay-contract-v2-91-ios405"}
+    if (b"PMGameplay-v1" in binary or b"PMJudgeHook-v1" not in binary or
+            b"PMGameplay-v2" not in binary or not any(m in binary for m in markers.values())):
         raise RuntimeError("Stale framework: requires PMGameplay-v2 with all 91 gates; rebuild the new sources first")
 
     tools = Path(__file__).resolve().parent
-    from patch_judge_windows import parse
     source_unity = find_app(source_payload) / "Frameworks/UnityFramework.framework/UnityFramework"
-    parse(source_unity.read_bytes())  # Version gate: supplied iOS 4.0.4 only.
+    commands = parse(source_unity.read_bytes())
+    uuid, = (cmd["raw"][8:24] for cmd in commands if cmd["cmd"] == 0x1b)
+    marker = markers[uuid]
+    if marker not in binary:
+        raise RuntimeError(f"Stale framework: missing {marker.decode()} for this UnityFramework")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="phimod-ipa-", dir=args.output.parent) as temporary:
         stage = Path(temporary)

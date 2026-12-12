@@ -102,8 +102,9 @@ struct Runtime {
         }
         if (!path || !header || header->magic != MH_MAGIC_64)
             throw std::runtime_error("UnityFramework is not loaded");
-        // Build gate: the supplied iOS 4.0.4 binary, not an Android offset table.
-        const uint8_t expected[16]={0xfb,0xcd,0x9b,0x6e,0xa0,0x28,0x3e,0xe6,0xbc,0xe2,0xca,0x48,0x34,0x92,0x72,0x96};
+        // Build gate: verified iOS 4.0.4 and 4.0.5 images share the same hook sites.
+        const uint8_t expected404[16]={0xfb,0xcd,0x9b,0x6e,0xa0,0x28,0x3e,0xe6,0xbc,0xe2,0xca,0x48,0x34,0x92,0x72,0x96};
+        const uint8_t expected405[16]={0xb5,0xaa,0x81,0x5d,0x50,0xbf,0x33,0x59,0xa3,0x84,0xe6,0x2f,0x3e,0x39,0x63,0x0f};
         bool matched=false;
         auto cursor=reinterpret_cast<const uint8_t *>(header+1);
         const auto end=cursor+header->sizeofcmds;
@@ -111,11 +112,13 @@ struct Runtime {
             if (cursor+sizeof(load_command)>end) break;
             auto cmd=reinterpret_cast<const load_command *>(cursor);
             if (cmd->cmdsize<sizeof(load_command) || cmd->cmdsize>size_t(end-cursor)) break;
-            if (cmd->cmd==LC_UUID && cmd->cmdsize>=sizeof(uuid_command))
-                matched=memcmp(reinterpret_cast<const uuid_command *>(cmd)->uuid,expected,16)==0;
+            if (cmd->cmd==LC_UUID && cmd->cmdsize>=sizeof(uuid_command)) {
+                const auto uuid=reinterpret_cast<const uuid_command *>(cmd)->uuid;
+                matched=memcmp(uuid,expected404,16)==0 || memcmp(uuid,expected405,16)==0;
+            }
             cursor+=cmd->cmdsize;
         }
-        if (!matched) throw std::runtime_error("Unsupported UnityFramework UUID (expected supplied iOS 4.0.4)");
+        if (!matched) throw std::runtime_error("Unsupported UnityFramework UUID (expected supplied iOS 4.0.4 or 4.0.5)");
         imageHeader=header;
         handle=dlopen(path,RTLD_LAZY|RTLD_NOLOAD);
         if (!handle) throw std::runtime_error("Cannot open loaded UnityFramework");

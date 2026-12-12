@@ -19,6 +19,15 @@ DONORS = (
 MANAGERS_HASH = 'fe4d958fe1ab8cbe1f1dc1584077c1062dd09778891cabaca333294dc4f5d598'
 
 
+MANAGERS_HASH_405 = 'ad4e20f76a6950894ff96589f2c8ad168202f94a994dacaa3a166dfd8bb2e1cd'
+
+
+def verified_settings(raw):
+    if hashlib.sha256(raw).hexdigest() not in (MANAGERS_HASH, MANAGERS_HASH_405):
+        raise ValueError('Unsupported globalgamemanagers; use the original verified build')
+    return build_settings(raw)
+
+
 def aligned(n, boundary=4):
     return (n + boundary - 1) & -boundary
 
@@ -145,7 +154,7 @@ def checked(path, expected):
 
 def install(data: Path):
     managers = data / 'globalgamemanagers'
-    updated = build_settings(checked(managers, MANAGERS_HASH))
+    updated = verified_settings(managers.read_bytes())
     copies = {}
     for dest, (source, _, digest) in enumerate(DONORS, 38):
         path = data / f'level{dest}'

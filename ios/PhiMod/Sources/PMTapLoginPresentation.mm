@@ -11,6 +11,7 @@ namespace {
 constexpr unsigned char imageUUID[] = {
     0xfb,0xcd,0x9b,0x6e,0xa0,0x28,0x3e,0xe6,0xbc,0xe2,0xca,0x48,0x34,0x92,0x72,0x96
 };
+constexpr unsigned char imageUUID405[]={0xb5,0xaa,0x81,0x5d,0x50,0xbf,0x33,0x59,0xa3,0x84,0xe6,0x2f,0x3e,0x39,0x63,0x0f};
 constexpr uintptr_t appReturn = 0x1143390;
 using App = void (*)(id, SEL, id, id);
 using Web = void (*)(id, SEL, id, id, id, id);
@@ -54,7 +55,7 @@ static void preferWeb(id manager, SEL cmd, id permissions, id state) {
 
 static void install(uintptr_t base) {
     id version = NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"];
-    if (![version isKindOfClass:NSString.class] || ![version isEqualToString:@"4.0.4"]) return;
+    if (![version isKindOfClass:NSString.class] || (![version isEqualToString:@"4.0.4"] && ![version isEqualToString:@"4.0.5"])) return;
     Class auth = objc_lookUpClass("TapAuthManager");
     Class phone = objc_lookUpClass("TapPhoneLoginManager");
     Class view = objc_lookUpClass("TTLoginWebView");
@@ -86,7 +87,7 @@ static void imageAdded(const mach_header *header, intptr_t) {
         if (lc->cmdsize < sizeof(load_command) || lc->cmdsize > end - p) return;
         if (lc->cmd == LC_UUID && lc->cmdsize == sizeof(uuid_command)) {
             auto uuid = reinterpret_cast<const uuid_command *>(p);
-            if (memcmp(uuid->uuid, imageUUID, sizeof(imageUUID)) == 0) {
+            if (memcmp(uuid->uuid, imageUUID, sizeof(imageUUID)) == 0 || memcmp(uuid->uuid, imageUUID405, sizeof(imageUUID405)) == 0) {
                 dispatch_async(dispatch_get_main_queue(), ^{ install(reinterpret_cast<uintptr_t>(header)); });
             }
             return;

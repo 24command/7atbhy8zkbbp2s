@@ -1,5 +1,6 @@
 #include "PMRPENBlocking.hpp"
 #include <string_view>
+#include "../Core/PMStockMarker.hpp"
 #import "PMContentStore.h"
 #import "PMDiagnostics.h"
 #import "PMNoiseSource.h"
@@ -19,6 +20,59 @@ float aspect;
 pmnoise::TouchPlane plane;
 std::vector<std::vector<pmnoise::Zone>> zones;
 P target(Runtime &r, uint32_t root) { return root ? r.gchandle_get_target(root) : nullptr; }
+
+struct Color {
+    float r, g, b, a;
+};
+struct MaterialTint {
+    struct Property {
+        const char *key;
+        Color color;
+    };
+    uint32_t root = 0;
+    std::vector<Property> saved;
+    std::optional<std::array<uint8_t, 3>> applied;
+    void reset(Runtime &r) {
+        if (!root)
+            return;
+        try {
+            P mat = target(r, root);
+            if (r.alive(mat))
+                for (auto &p : saved)
+                    r.call(mat, "SetColor", {"System.String", "UnityEngine.Color"},
+                           {r.string_new(p.key), &p.color});
+        } catch (const std::exception &e) {
+            PMDiagnosticsWrite(e.what());
+        }
+        r.gchandle_free(root);
+        root = 0;
+        saved.clear();
+        applied.reset();
+    }
+    void update(Runtime &r, P mat, const std::array<uint8_t, 3> &rgb) {
+        if (mat != target(r, root)) {
+            reset(r);
+            if (!r.alive(mat))
+                return;
+            root = r.gchandle_new(mat, false);
+            for (auto key : {"_FillColor", "_EdgeColor", "_OutlineColor"}) {
+                if (!r.unbox<bool>(r.call(mat, "HasProperty", {"System.String"}, {r.string_new(key)})))
+                    continue;
+                saved.push_back(
+                    {key, r.unbox<Color>(r.call(mat, "GetColor", {"System.String"}, {r.string_new(key)}))});
+            }
+        }
+        if (!root || applied == rgb)
+            return;
+        for (auto &p : saved) {
+            Color c{rgb[0] / 255.f, rgb[1] / 255.f, rgb[2] / 255.f, p.color.a};
+            r.call(mat, "SetColor", {"System.String", "UnityEngine.Color"}, {r.string_new(p.key), &c});
+        }
+        applied = rgb;
+    }
+};
+MaterialTint tints[3];
+const std::vector<pmnoise::Marker> *markers = nullptr;
 
 // Older installs lack the importer hint. Map their source once per file revision and
 // only enter the JSON decoder for a possible nonempty interval. Escaped JSON keys
@@ -89,6 +143,8 @@ void sampleFrame(Runtime &r, P judge) {
 }
 }
 void clear(Runtime &r) {
+    markers=nullptr;
+    for(auto &t:tints)t.reset(r);
     geometry.reset(); zones.clear(); sampled = warned = false;
     try {
         if (carrierList) {
@@ -109,11 +165,13 @@ void install(Runtime &r, P level) {
     NSString *folder = [PMContentStore.shared asset:idString];
     NSString *path = [folder stringByAppendingPathComponent:@"source.rpe.json"];
     NSArray *legacyStamp = nil;
-    if (!folder.length || !mayHaveIntervals(folder,path,legacyStamp)) return;
+    if (!folder.length || (!mayHaveIntervals(folder,path,legacyStamp) && !pmcontent::hasLegacyMarkers(idString))) return;
     NSError *error = nil;
     auto chart = PMNoiseLoadGameplay(folder,&error);
     if (!chart) { PMDiagnosticsWrite(error.localizedDescription.UTF8String); return; }
-    bool active = false;
+    const auto *source = chart->layers.empty() || chart->layers.back().markers.empty()
+        ? nullptr : &chart->layers.back().markers;
+    bool active = source != nullptr;
     for (auto &layer : chart->layers) for (auto &area : layer.areas) active |= !area.intervals.empty();
     if (!active) {
         if (legacyStamp) [legacyHints() setObject:@[legacyStamp,@NO] forKey:path];
@@ -123,29 +181,94 @@ void install(Runtime &r, P level) {
     P start = r.get<P>(r.mainGame(),"levelStartInfo");
     mirror = start && r.get<bool>(start,"<mirror>k__BackingField");
     P native = r.get<P>(level,"chart"), old = r.get<P>(native,"blockAreaList");
+    if (source && r.count(old)) throw std::runtime_error("Cannot replace existing native blocks with markers");
     levelRoot = r.gchandle_new(level,false);
     if (!r.count(old)) {
         // Level.Start constructs HasBlocks, BlockRender and preview controls from the list AFTER
-        // SetInformation returns. Give it one expired offscreen block. Preserve the original list.
+        // SetInformation returns. Next uses an expired carrier. Markers use real stock controls.
         P temp = r.object_new(r.klass("Chart"));
         uint32_t keep = r.gchandle_new(temp,false);
         try {
-            const char *json = R"({"blockAreaList":[{"bottomLeftPercentage":{"x":-10,"y":-10},"topRightPercentage":{"x":-9,"y":-9},"appearTime":-4,"enableTime":-3,"disableTime":-2,"disappearTime":-1,"rotateEvents":[],"moveEvents":[],"scaleEvents":[]}]})";
-            r.stat(r.type("UnityEngine","JsonUtility"),"FromJsonOverwrite",{"System.String","System.Object"},{r.string_new(json),temp});
+            std::string json = source ? pmnoise::stockList(*source) : R"({"blockAreaList":[{"bottomLeftPercentage":{"x":-10,"y":-10},"topRightPercentage":{"x":-9,"y":-9},"appearTime":-4,"enableTime":-3,"disableTime":-2,"disappearTime":-1,"rotateEvents":[],"moveEvents":[],"scaleEvents":[]}]})";
+            r.stat(r.type("UnityEngine","JsonUtility"),"FromJsonOverwrite",{"System.String","System.Object"},{r.string_new(json.c_str()),temp});
             P list = r.get<P>(temp,"blockAreaList");
-            if (r.count(list)!=1) throw std::runtime_error("RPEN carrier did not deserialize");
+            if (r.count(list)!=(source ? int(source->size()) : 1)) throw std::runtime_error("RPEN carrier did not deserialize");
             previousList = old ? r.gchandle_new(old,false) : 0;
             carrierList = r.gchandle_new(list,false);
             r.put(native,"blockAreaList",list);
         } catch (...) { r.gchandle_free(keep); clear(r); throw; }
         r.gchandle_free(keep);
     }
-    zones.resize(chart->layers.size()); geometry = std::move(chart);
+    zones.resize(chart->layers.size()); geometry = std::move(chart); markers=source;
     PMDiagnosticsWrite("RPEN judgment geometry installed for stock CheckBlocks");
+}
+bool ownsMarkerTouches(Runtime &r, P judge) {
+    if (!markers || !judge) return false;
+    try { return judge == r.get<P>(target(r, levelRoot), "judgeControl"); }
+    catch (const std::exception &e) {
+        if (!warned) { PMDiagnosticsWrite(e.what()); warned = true; }
+        return false;
+    }
+}
+void markerFrame(Runtime &r, P progress) {
+    if (!markers || !progress)
+        return;
+    try {
+        P judge = r.get<P>(progress, "judgeControl");
+        if (!ownsMarkerTouches(r, judge))
+            return;
+        P preview = r.get<P>(judge, "previewElementUpdateControl");
+        if (!r.alive(preview))
+            return;
+        P list = r.get<P>(preview, "previewBlocks");
+        if (!list || size_t(r.count(list)) != markers->size())
+            return;
+        float width = r.get<float>(preview, "screenWidth"), height = r.get<float>(preview, "screenHeight");
+        if (!(width > 0 && height > 0))
+            return;
+        float now = r.get<float>(progress, "nowTime");
+        std::optional<std::array<uint8_t, 3>> palette[3];
+        for (size_t i = 0; i < markers->size(); ++i) {
+            P block = r.at(list, int(i));
+            if (!r.alive(block))
+                continue;
+            P info = r.get<P>(block, "blockInfo");
+            auto b = pmnoise::stockMarker((*markers)[i], now, width / height, mirror);
+            const char *keys[] = {"appearTime", "enableTime", "disableTime", "disappearTime"};
+            for (int j = 0; j < 4; ++j)
+                r.put(info, keys[j], b.times[j]);
+            r.put(info, "bottomLeftPercentage", b.low);
+            r.put(info, "topRightPercentage", b.high);
+            r.call(block, "UpdateBlocksTransform");
+            r.call(block, "UpdateBlockActivation");
+            if (!b.zone)
+                continue;
+            Vec3 angles{0, 0, b.degrees};
+            r.call(r.call(block, "get_transform"), "set_localEulerAngles", {"UnityEngine.Vector3"},
+                   {&angles});
+            // Stock materials are shared by phase. Last z-order wins within each phase.
+            palette[b.zone->state == pmnoise::Active ? 0 : 1] = b.zone->tint;
+            if (b.zone->state == pmnoise::Ready)
+                palette[2] = b.zone->tint;
+        }
+        P render = r.get<P>(preview, "<BlockRender>k__BackingField");
+        if (!r.alive(render))
+            return;
+        const char *names[] = {"activeBlockMaterial", "disabledBlockMaterial", "blockReadyMaterial"};
+        for (int j = 0; j < 3; ++j)
+            if (palette[j])
+                tints[j].update(r, r.get<P>(render, names[j]), *palette[j]);
+    } catch (const std::exception &e) {
+        if (!warned) {
+            PMDiagnosticsWrite(e.what());
+            warned = true;
+        }
+    }
 }
 void beginJudge() { sampled = false; }
 bool blocking(Runtime &r, P judge, float x, float y, P *out) {
     if (!geometry || !out) return false;
+    if (markers) *out = nullptr;
     try {
         if (judge != r.get<P>(target(r,levelRoot),"judgeControl")) return false;
         if (!sampled) sampleFrame(r,judge);
@@ -154,7 +277,15 @@ bool blocking(Runtime &r, P judge, float x, float y, P *out) {
         for (const auto &layer : zones) if (pmnoise::blocks(layer,*point,aspect)) {
             P preview = r.get<P>(judge,"previewElementUpdateControl");
             P list = preview ? r.get<P>(preview,"previewBlocks") : nullptr;
-            P block = r.count(list) ? r.at(list,0) : nullptr;
+            int index=0;
+            if(markers && !layer.empty() && layer.front().marker) {
+                for(const auto &z:layer)if(z.state==pmnoise::Active && pmnoise::blocks({z},*point,aspect)) {
+                    auto it=std::find_if(markers->begin(),markers->end(),[&](const auto &m){return m.index==z.areaIndex;});
+                    if(it!=markers->end())index=int(it-markers->begin());
+                    break;
+                }
+            }
+            P block = r.count(list)>index ? r.at(list,index) : nullptr;
             if (!r.alive(block)) return false;
             *out = block;
             return true;

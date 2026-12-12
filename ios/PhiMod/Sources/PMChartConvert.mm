@@ -1,6 +1,7 @@
 #import "PMChartConvert.h"
 #include "../Core/PMRPECore.hpp"
 #include <set>
+#include "../Core/PMMarkerName.hpp"
 #include <sstream>
 #include <cfloat>
 using namespace phimod::rpe;
@@ -50,6 +51,7 @@ NSDictionary*rpe(NSDictionary*input){
  for(const auto&line:lines)for(int k=0;k<5;++k)for(const auto&tr:line.layers[k])for(const auto&e:tr.events)if(std::isfinite(e.e)&&e.e>0&&e.e<1000000.0/64.0)bound=std::max(bound,e.e);
  if(mediaDuration>0)bound=std::max(bound,mediaDuration);
  NSMutableArray*out=[NSMutableArray new];
+ bool hasMarkers=false;
  for(size_t i=0;i<lines.size();++i){
   const auto&l=lines[i];const auto&t=tempos[i];NSDictionary*o=source[i];
   std::set<double>cuts{0,bound};std::set<int>seen;addCuts(lines,int(i),cuts,seen,bound);
@@ -103,13 +105,21 @@ NSDictionary*rpe(NSDictionary*input){
   decor[@"zOrder"]=o[@"zOrder"] ?: @0;
   decor[@"isCover"]=o[@"isCover"] ?: @1;
   decor[@"attachUI"]=o[@"attachUI"] ?: @"";
+  // The PNG is an editor guide. Keep indices and notes, suppress the line in both render paths.
+  NSString *texture=decor[@"Texture"];
+  if([texture isKindOfClass:NSString.class] && pmnoise::markerKind(texture.UTF8String)>=0){
+   hasMarkers=true;
+   decor[@"Texture"]=@"line.png";
+   signedAlpha=@[jsonEvent(Linear{0,1e9,0,0,0,0})];
+   alpha=[signedAlpha mutableCopy];
+  }
   decor[@"sourceAlphaEvents"]=signedAlpha;
   [out addObject:@{ @"bpm":@120,@"notesAbove":above,@"notesBelow":below,@"speedEvents":speeds,@"judgeLineMoveEvents":move,@"judgeLineRotateEvents":rotate,@"judgeLineDisappearEvents":alpha,@"pmDecor":decor }];
  }
  NSMutableDictionary *result=[@{ @"formatVersion":@3,@"offset":@(number(input[@"META"][@"offset"])/1000),@"judgeLineList":out,@"blockAreaList":@[],@"pmFormat":@"RPE" } mutableCopy];
  // Record this while the source RPE is already parsed. Charts exported by an
  // older release may lack the hint, so preserve the distinction from false.
- bool gameplayNoise=false;
+ bool gameplayNoise=hasMarkers;
  for(id area in array(input[@"blockAreaList"])){
   if([area isKindOfClass:NSDictionary.class] && (area[@"bottomLeft"] || area[@"topRight"]) && array(area[@"activeIntervals"]).count){gameplayNoise=true;break;}
  }

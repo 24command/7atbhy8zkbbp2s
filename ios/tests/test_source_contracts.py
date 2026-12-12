@@ -222,14 +222,39 @@ class SourceContracts(unittest.TestCase):
   # notes via managed list reflection every frame (important on iPad6).
   frame=modes[modes.index('void frame('):modes.index('void late(')]
   self.assertNotIn('clickControls',frame)
+ def test_gameplay_build_uuid(self):
+  bridge=(ROOT/'PhiMod/Sources/PMIL2CPP.hpp').read_text(encoding='utf-8')
+  patcher=(ROOT/'tools/patch_judge_windows.py').read_text(encoding='utf-8')
+  for version,uuid in [('404','fbcd9b6ea0283ee6bce2ca4834927296'),('405','b5aa815d50bf3359a384e62f3e39630f')]:
+   self.assertIn("bytes.fromhex('"+uuid+"')",patcher)
+   self.assertIn('expected'+version+'[16]={'+','.join(f'0x{x:02x}' for x in bytes.fromhex(uuid))+'}',bridge)
+ def test_generic_hook_overload_scope(self):
+  sys.path.insert(0,str(ROOT/'tools'))
+  self.addCleanup(sys.path.pop,0)
+  from verify_gameplay_contracts import hook_matches
+  entry=dict(id='skinInstantiate',name='UnityEngine.Object.Instantiate<object>',args='T',static=True)
+  first="""// RVA: -1 Offset: -1
+ public static T Instantiate<T>(T original) { }
+ /* GenericInstMethod :
+ |-RVA: 0x100 Offset: 0x100
+ |-Object.Instantiate<object>
+ */
+"""
+  other=first.replace('T original','T original, Transform parent').replace('0x100','0x200')
+  self.assertEqual(hook_matches(lambda _:other+first, entry),[('T',0x100)])
+  self.assertEqual(hook_matches(lambda _:first.replace('<object>','<int>')+other, entry),[])
+  self.assertEqual(hook_matches(lambda _:first,dict(entry,static=False)),[])
+  self.assertEqual(len(hook_matches(lambda _:first+first,entry)),2)
  def test_callbacks_and_build_marker_match_manifest(self):
   hook=(ROOT/'PhiMod/Sources/PMHookBackend.mm').read_text(encoding='utf-8')
   manifest=json.loads((ROOT/'tools/gameplay_hook_manifest.json').read_text(encoding='utf-8'))
   values=hook[hook.index('P callbacks[h::Count]'):hook.index('auto slots=',hook.index('P callbacks[h::Count]'))]
   self.assertEqual(values.count('reinterpret_cast<P>'),len(manifest))
-  self.assertIn('PMGameplay-contract-v2-'+str(len(manifest))+'-ios404',hook)
   package=(ROOT/'tools/package_unsigned_ipa.py').read_text(encoding='utf-8')
-  self.assertIn('PMGameplay-contract-v2-'+str(len(manifest))+'-ios404',package)
+  for version in ('404','405'):
+   marker='PMGameplay-contract-v2-'+str(len(manifest))+'-ios'+version
+   self.assertIn(marker,hook)
+   self.assertIn(marker,package)
  def test_practice_rate_segment_hooks_and_android_style_mode_categories(self):
   practice=(ROOT/'PhiMod/Sources/PMPractice.mm').read_text(encoding='utf-8')
   hook=(ROOT/'PhiMod/Sources/PMHookBackend.mm').read_text(encoding='utf-8')

@@ -1,6 +1,7 @@
 #pragma once
 #include "PMNoiseGeometry.hpp"
 #include <map>
+#include "PMMarkerName.hpp"
 namespace pmnoise::decode {
 // Read-only JSON view shared by Foundation and host fixture tests. Missing != JSON null.
 enum Kind { Missing, Null, Object, Array, String, Number, Bool };
@@ -67,13 +68,18 @@ struct Tempo {
         return s;
     }
 };
-template <class J> Event event(J j, Axis axis, const Tempo &tempo) {
+template <class J> Event event(J j, Axis axis, const Tempo &tempo, int component = -1) {
     Event e{};
     e.s = tempo.time(j["startTime"]);
     e.e = tempo.time(j["endTime"]);
     ensureNoise(e.s <= e.e, "negative event duration");
-    e.a = num(j["start"]);
-    e.b = num(j["end"]);
+    auto scalar = [&](J value) {
+        if (component < 0) return num(value);
+        ensureNoise(list(value, 4, false) >= 3, "invalid marker color");
+        return num(value.at(component));
+    };
+    e.a = scalar(j["start"]);
+    e.b = scalar(j["end"]);
     double id = num(j["easingType"], 1);
     ensureNoise(id == std::floor(id) && id >= 1 && id <= 29, "invalid easingType");
     e.easing = int(id);
@@ -157,6 +163,101 @@ inline bool validSkin(const std::string &skin) {
     return !name.empty() && name != "." && name != ".." && name.find_first_of("/\\:?#") == name.npos &&
            name.find('\0') == name.npos;
 }
+template <class J> void markers(J root, Chart &chart, size_t &budget) {
+    auto lines = root["judgeLineList"];
+    if (lines.kind() != Array)
+        return;
+    std::optional<Tempo> tempo;
+    Layer layer;
+    layer.id = "texture-markers";
+    for (size_t i = 0; i < lines.size(); ++i) {
+        auto leaf = lines.at(i), name = leaf["Texture"];
+        int kind = name.kind() == String ? markerKind(name.str()) : -1;
+        if (kind < 0)
+            continue;
+        ensureNoise(lines.size() <= 2048, "too many marker lines");
+        if (!tempo)
+            tempo.emplace(root["BPMList"]);
+        Marker m{};
+        m.index = i;
+        m.invert = kind == 1;
+        m.order = num(leaf["zOrder"], 0);
+        auto anchor = leaf["anchor"];
+        if (anchor.kind() == Array && list(anchor, 2) == 2)
+            m.anchor = {num(anchor.at(0)), num(anchor.at(1))};
+        size_t id = i;
+        for (;;) {
+            ensureNoise(m.chain.size() < lines.size() && m.chain.size() < 128, "invalid marker ancestry");
+            auto line = lines.at(id);
+            double factor = num(line["bpmfactor"], 1);
+            ensureNoise(factor > 0, "invalid marker bpmfactor");
+            MarkerLine pose;
+            pose.inherit = flag(line["rotateWithFather"], true);
+            auto count = [&](J events) {
+                size_t n = events.kind() == Null ? 0 : list(events, budget);
+                budget -= n;
+                return n;
+            };
+            auto track = [&](J events, int component = -1) {
+                Track tr;
+                size_t n = count(events);
+                for (size_t j = 0; j < n; ++j) {
+                    auto e = event(events.at(j), MoveX, *tempo, component);
+                    e.s *= factor;
+                    e.e *= factor;
+                    tr.events.push_back(e);
+                }
+                std::stable_sort(tr.events.begin(), tr.events.end(),
+                                 [](const Event &a, const Event &b) { return a.s < b.s; });
+                return tr;
+            };
+            auto layers = line["eventLayers"];
+            size_t n = layers.kind() == Null ? 0 : list(layers, 64);
+            for (size_t j = 0; j < n; ++j) {
+                auto l = layers.at(j);
+                if (l.kind() == Null)
+                    continue;
+                const char *keys[] = {"moveXEvents", "moveYEvents", "rotateEvents", "alphaEvents"};
+                for (int k = 0; k < (id == i ? 4 : 3); ++k) {
+                    auto tr = track(l[keys[k]]);
+                    if (!tr.events.empty())
+                        pose.channels[k].push_back(std::move(tr));
+                }
+                if (id != i)
+                    continue;
+                auto speeds = l["speedEvents"];
+                size_t ns = count(speeds);
+                for (size_t k = 0; k < ns; ++k) {
+                    auto e = speeds.at(k);
+                    double code = num(e["start"]);
+                    if (code >= 1 && code <= 4 && code == std::floor(code))
+                        m.spans.push_back({tempo->time(e["startTime"]) * factor, int(code)});
+                }
+            }
+            if (id == i) {
+                auto ext = line["extended"];
+                m.extended[0] = track(ext["scaleXEvents"]);
+                m.extended[1] = track(ext["scaleYEvents"]);
+                for (int k = 0; k < 3; ++k)
+                    m.extended[k + 2] = track(ext["colorEvents"], k);
+            }
+            m.chain.push_back(std::move(pose));
+            double parent = num(line["father"], -1);
+            if (parent < 0)
+                break;
+            ensureNoise(parent < lines.size() && parent == std::floor(parent), "invalid marker parent");
+            id = size_t(parent);
+        }
+        std::reverse(m.chain.begin(), m.chain.end());
+        m.finish();
+        layer.markers.push_back(std::move(m));
+    }
+    if (!layer.markers.empty()) {
+        std::stable_sort(layer.markers.begin(), layer.markers.end(),
+                         [](const Marker &a, const Marker &b) { return a.order < b.order; });
+        chart.layers.push_back(std::move(layer));
+    }
+}
 // readConfig(skin) returns an empty/missing view for a genuine single-pass default.
 template <class J, class ReadConfig> Chart chart(J root, ReadConfig readConfig) {
     ensureNoise(root.kind() == Object, "expected RPE source object");
@@ -224,6 +325,7 @@ template <class J, class ReadConfig> Chart chart(J root, ReadConfig readConfig) 
             throw std::invalid_argument("blockAreaList[" + std::to_string(i) + "]: " + ex.what());
         }
     }
+    markers(root, c, budget);
     return c;
 }
 } // namespace pmnoise::decode

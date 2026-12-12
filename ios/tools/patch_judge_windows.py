@@ -15,7 +15,8 @@ import hashlib
 from pathlib import Path
 import struct
 
-UUID=bytes.fromhex('fbcd9b6ea0283ee6bce2ca4834927296')
+UUID=bytes.fromhex('fbcd9b6ea0283ee6bce2ca4834927296')  # 4.0.4
+UUID405=bytes.fromhex('b5aa815d50bf3359a384e62f3e39630f')
 MAGIC=b'PMJudgeHook-v1\0\0' # also retained in the new framework
 STATE_SIZE=40
 SITES=(0x1593624,0x1593698,0x15936ac)
@@ -75,7 +76,7 @@ def parse(b):
             entry.update(name=name,vm=vm,vs=vs,off=off,fs=fs,sections=sections)
         cmds.append(entry); p+=length
     if p!=32+size: raise ValueError('Load command size mismatch')
-    if uuid!=UUID: raise ValueError('Unsupported UnityFramework UUID; not patching')
+    if uuid not in (UUID,UUID405): raise ValueError('Unsupported UnityFramework UUID; not patching')
     return cmds
 
 def section(name,segment,addr,size,offset,flags):

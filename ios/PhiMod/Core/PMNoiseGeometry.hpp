@@ -168,6 +168,8 @@ struct Zone {
     State state;
     float mix;
     bool invert;
+    bool marker = false;
+    std::array<uint8_t,3> tint{};
 };
 struct Area {
     size_t index;
@@ -217,10 +219,149 @@ struct Area {
                     invert};
     }
 };
+// Phira core/rpe_block.rs. Recorder codes are starts, never speed ramps.
+struct MarkerLine {
+    std::array<std::vector<Track>, 4> channels;
+    bool inherit = false;
+    double value(int channel, double t) const {
+        double result = 0;
+        for (const auto &track : channels[channel]) {
+            auto e = track.at(t);
+            result += e ? e->value(t) : track.events.front().a;
+        }
+        return result;
+    }
+};
+struct Marker {
+    size_t index;
+    bool invert;
+    double order;
+    Point anchor{.5, .5}, pixels{900, 900};
+    std::vector<MarkerLine> chain; // root to leaf
+    std::array<Track, 5> extended; // scale X/Y and RGB
+    struct Span {
+        double start;
+        int code;
+        std::array<float, 4> times{1000000, 1000000, 1000000, 1000000};
+    };
+    std::vector<Span> spans;
+    void finish() {
+        auto sort = [](auto &v) {
+            std::stable_sort(v.begin(), v.end(), [](auto a, auto b) { return a.start < b.start; });
+        };
+        if (!spans.empty()) {
+            sort(spans);
+            // A repeated or decreasing speed code starts a new lifecycle.
+            for (size_t i = 0; i < spans.size();) {
+                size_t end = i + 1;
+                while (end < spans.size() && spans[end].code > spans[end - 1].code && spans[end].code != 4)
+                    ++end;
+                auto times = spans[i].times;
+                times[0] = float(spans[i].start);
+                if (end < spans.size())
+                    times[3] = float(spans[end].start);
+                for (size_t k = i; k < end; ++k)
+                    times[spans[k].code - 1] = float(spans[k].start);
+                for (size_t k = i; k < end; ++k)
+                    spans[k].times = times;
+                i = end;
+            }
+            return;
+        }
+        const auto &line = chain.back();
+        std::vector<double> knots{0};
+        for (const auto &track : line.channels[3])
+            for (const auto &e : track.events) {
+                knots.push_back(e.s);
+                knots.push_back(e.e);
+            }
+        auto alpha = [&](double t) { return line.channels[3].empty() ? 255. : line.value(3, t); };
+        std::sort(knots.begin(), knots.end());
+        knots.erase(std::unique(knots.begin(), knots.end()), knots.end());
+        auto cuts = knots;
+        for (size_t i = 1; i < knots.size(); ++i)
+            for (double threshold : {0., 128.}) {
+                double lo = knots[i - 1], hi = knots[i] - std::min(1e-8, (knots[i] - lo) * 1e-8);
+                bool left = alpha(lo) > threshold;
+                if (left == (alpha(hi) > threshold))
+                    continue;
+                for (int k = 0; k < 40; ++k) {
+                    double mid = (lo + hi) / 2;
+                    if ((alpha(mid) > threshold) == left)
+                        lo = mid;
+                    else
+                        hi = mid;
+                }
+                cuts.push_back(hi);
+            }
+        std::sort(cuts.begin(), cuts.end());
+        for (size_t i = 0; i < cuts.size(); ++i) {
+            double a = alpha(i + 1 == cuts.size() ? cuts[i] : (cuts[i] + cuts[i + 1]) / 2);
+            int code = a <= 0 ? 4 : a <= 128 ? 1 : 2;
+            if (spans.empty() || spans.back().code != code)
+                spans.push_back({cuts[i], code});
+        }
+        for (size_t i = 0; i < spans.size(); ++i) {
+            auto &s = spans[i];
+            if (s.code == 4)
+                continue;
+            bool following = i + 1 < spans.size();
+            float end = following ? float(spans[i + 1].start) : 1000000;
+            float enable = s.code == 2 ? float(s.start) : following && spans[i + 1].code == 2 ? end : 1000000;
+            s.times = {float(s.start), enable, s.code == 2 ? end : 1000000, end};
+        }
+    }
+    const Span *at(double t) const {
+        auto next = std::upper_bound(spans.begin(), spans.end(), t,
+                                     [](double t, const Span &s) { return t < s.start; });
+        return next == spans.begin() || (next - 1)->code == 4 ? nullptr : &*--next;
+    }
+    std::optional<Zone> sample(double t, float aspect) const {
+        auto span = at(t);
+        if (!span)
+            return {};
+        int code = span->code;
+        bool ready = code == 1 && span->times[1] <= t + .5;
+        double x = 0, y = 0, r = 0;
+        for (const auto &line : chain) {
+            double dx = line.value(0, t), dy = line.value(1, t);
+            x += cos(r) * dx - sin(r) * dy;
+            y += sin(r) * dx + cos(r) * dy;
+            r = (line.inherit ? r : 0) - line.value(2, t) * pi / 180;
+        }
+        auto get = [&](int k, double fallback) {
+            auto e = extended[k].at(t);
+            return e ? e->value(t) : fallback;
+        };
+        double w = pixels.x * get(0, 1), h = pixels.y * get(1, 1);
+        if (std::abs(w * unit) < 1e-6 || std::abs(h * unit) < 1e-6)
+            return {};
+        double dx = (.5 - anchor.x) * w, dy = (.5 - anchor.y) * h;
+        x += cos(r) * dx - sin(r) * dy;
+        y += sin(r) * dx + cos(r) * dy;
+        Zone z{index,
+               float(x * unit),
+               float(y * unit * 1.5 / aspect),
+               float(std::abs(w) / 1350),
+               float(std::abs(h) / 1350),
+               float(r),
+               1.5f / aspect,
+               code == 2 ? Active
+               : ready   ? Ready
+                         : Disabled,
+               1,
+               invert};
+        z.marker = true;
+        for (int k = 0; k < 3; ++k)
+            z.tint[k] = uint8_t(std::round(std::clamp(get(2 + k, k ? 84 : 255), 0., 255.)));
+        return z;
+    }
+};
 struct Layer {
     std::string id, skin, channel;
     double maskScaleX = 1, maskScaleY = 1;
     std::vector<Area> areas;
+    std::vector<Marker> markers;
 };
 struct Chart {
     std::vector<Layer> layers;
@@ -229,6 +370,8 @@ struct Chart {
 inline void sample(const Layer &layer, double chartSeconds, float aspect, std::vector<Zone> &out) {
     ensureNoise(std::isfinite(chartSeconds) && std::isfinite(aspect) && aspect > 0, "invalid chart clock/aspect");
     out.clear();
+    for (const auto &m : layer.markers)
+        if (auto z = m.sample(chartSeconds, aspect)) out.push_back(*z);
     for (auto &a : layer.areas)
         if (auto z = a.sample(chartSeconds, aspect))
             out.push_back(*z);

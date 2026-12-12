@@ -24,6 +24,9 @@ inline bool blocks(const std::vector<Zone> &zones, Point p, float aspect) {
                     normal[i] = true;
             }
     }
+    // Texture markers use odd parity, separately from RPEN Next layers.
+    if (!zones.empty() && zones.front().marker)
+        return (normal[0] != bool(inversions[0] & 1)) && (normal[1] != bool(inversions[1] & 1));
     return (normal[0] != (inversions[0] == 1)) && (normal[1] != (inversions[1] == 1));
 }
 // Invert the XY map used by the native camera's ScreenToWorldPoint(x,y,0).

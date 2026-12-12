@@ -8,13 +8,14 @@ std::atomic<unsigned> scheduledSeen{0},commitSeen{0};
 std::atomic<bool> observeScheduled{false};
 uintptr_t verifiedPresentInvoke(){
     const unsigned char uuid[16]={0xfb,0xcd,0x9b,0x6e,0xa0,0x28,0x3e,0xe6,0xbc,0xe2,0xca,0x48,0x34,0x92,0x72,0x96};
+    const unsigned char uuid405[16]={0xb5,0xaa,0x81,0x5d,0x50,0xbf,0x33,0x59,0xa3,0x84,0xe6,0x2f,0x3e,0x39,0x63,0x0f};
     for(unsigned i=0;i<_dyld_image_count();++i){
         const char *name=_dyld_get_image_name(i);if(!name||!strstr(name,"/UnityFramework.framework/UnityFramework"))continue;
         auto *h=(const mach_header_64*)_dyld_get_image_header(i);if(!h||h->magic!=MH_MAGIC_64||h->cputype!=CPU_TYPE_ARM64)return 0;
         const uint8_t *p=(const uint8_t*)(h+1),*end=p+h->sizeofcmds;bool match=false,executable=false;
         for(unsigned j=0;j<h->ncmds&&size_t(end-p)>=sizeof(load_command);++j){
             auto *lc=(const load_command*)p;if(lc->cmdsize<sizeof(*lc)||lc->cmdsize>size_t(end-p))return 0;
-            if(lc->cmd==LC_UUID&&lc->cmdsize>=sizeof(uuid_command))match=!memcmp(((const uuid_command*)p)->uuid,uuid,16);
+            if(lc->cmd==LC_UUID&&lc->cmdsize>=sizeof(uuid_command))match=!memcmp(((const uuid_command*)p)->uuid,uuid,16)||!memcmp(((const uuid_command*)p)->uuid,uuid405,16);
             if(lc->cmd==LC_SEGMENT_64&&lc->cmdsize>=sizeof(segment_command_64)){
                 auto *seg=(const segment_command_64*)p;
                 if(!strncmp(seg->segname,"__TEXT",16)&&!seg->fileoff && seg->filesize>=0x19b00 && (seg->initprot&VM_PROT_EXECUTE))executable=true;

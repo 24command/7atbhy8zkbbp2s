@@ -73,8 +73,10 @@ UIColor *sampleColor(const Curves &curves,unsigned first,double time,CGFloat alp
         if ([value isKindOfClass:NSString.class]) snapshot[key]=[value copy];
     }
     if (!s || !window.resolve(*s) || !selected.length || ![snapshot[@"title"] length] ||
-        ![[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"4.0.4"] ||
-        ![[bundle objectForInfoDictionaryKey:@"CFBundleVersion"] isEqual:@"3"]) {
+        !(([[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"4.0.4"] &&
+           [[bundle objectForInfoDictionaryKey:@"CFBundleVersion"] isEqual:@"3"]) ||
+          ([[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"4.0.5"] &&
+           [[bundle objectForInfoDictionaryKey:@"CFBundleVersion"] isEqual:@"0"]))) {
         dispatch_async(dispatch_get_main_queue(),^{ completion(nil); });
         return;
     }

@@ -110,6 +110,31 @@ def method_matches(body, name, args, static):
   yield match[2], int(rvas[-1], 0) if rvas else None
 
 
+def hook_matches(body, entry):
+ # Shared object bodies must come from the selected overload's own block.
+ generic = {
+  'skinInstantiate': ('UnityEngine.Object','Instantiate<T>','Object.Instantiate<object>'),
+  'assetCtor': ('AssetStore.AssetRef<T>','.ctor','AssetStore.AssetRef<object>..ctor'),
+  'assetRelease': ('AssetStore.AssetRef<T>','Release','AssetStore.AssetRef<object>.Release'),
+  'assetReleaseResource': ('AssetStore.AssetRef<T>','ReleaseResource','AssetStore.AssetRef<object>.ReleaseResource'),
+ }
+ if entry['id'] not in generic:
+  name,method = entry['name'].rsplit('.',1)
+  return list(method_matches(body(name),method,entry['args'],entry['static']))
+ name,method,marker = generic[entry['id']]
+ expected = 'UnityEngine.'+marker if name=='UnityEngine.Object' else marker
+ assert entry['name']==expected, 'Generic hook name mismatch'
+ matches = []
+ for block in body(name).split('// RVA: ')[1:]:
+  signatures = list(method_matches(block,method,entry['args'],entry['static']))
+  if not signatures:
+   continue
+  for group in block.split('|-RVA: ')[1:]:
+   if '|-'+marker in group.split():
+    matches.extend((result,int(group.split()[0],16)) for result,_ in signatures)
+ return matches
+
+
 def verify(dump, manifest):
  types = index_dump(dump)
  def body(name):
@@ -132,37 +157,14 @@ def verify(dump, manifest):
    matches = list(method_matches(body(name),method,args,static))
    assert len(matches)==1, f'Method contract mismatch: {name}.{method}({args}), static={static}'
    count += 1
+ for key in ('id', 'rva'):
+  assert len({e[key] for e in manifest}) == len(manifest), 'Duplicate hook '+key
  for entry in manifest:
-  if entry['id']=='skinInstantiate':
-   text=dump[dump.index('public static T Instantiate<T>(T original)'):];at=text.find('|-Object.Instantiate<object>')
-   assert at>=0 and int(re.findall(r'\|-RVA: (0x[0-9A-Fa-f]+)',text[:at])[-1],16)==entry['rva']
-   count+=1
-   continue
-  if entry['id'] in ('assetCtor','assetRelease','assetReleaseResource'):
-   # IL2CPP's shared generic code has an RVA in GenericInstMethod rather
-   # than on the open generic C# declaration. Verify that exact shared body.
-   name='AssetStore.AssetRef<T>'
-   text=body(name)
-   method={'assetCtor':'.ctor','assetRelease':'Release','assetReleaseResource':'ReleaseResource'}[entry['id']]
-   expected='AssetStore.AssetRef<object>.'+method
-   assert entry['name']==expected, 'Generic hook name mismatch'
-   marker='|-'+expected
-   at=text.find(marker)
-   assert at>=0, 'Shared generic instantiation missing: '+expected
-   rvas=re.findall(r'\|-RVA: (0x[0-9A-Fa-f]+)',text[:at])
-   assert rvas and int(rvas[-1],16)==entry['rva'], 'Shared generic RVA mismatch'
-   assert re.search(r'(?:public|private) void '+re.escape(method)+r'\(',text), 'Generic signature missing'
-   count+=1
-   continue
-  name,method = entry['name'].rsplit('.',1)
-  matches = list(method_matches(body(name),method,entry['args'],None))
-  assert len(matches)==1, 'Hook signature mismatch: '+entry['name']
+  matches = hook_matches(body, entry)
+  assert len(matches)==1, f"Expected one signature for {entry['name']}, got {len(matches)}"
   result,rva = matches[0]
+  assert result==entry['returns'], 'Hook result mismatch: '+entry['name']
   assert rva==entry['rva'], 'Hook RVA mismatch: '+entry['name']
-  if entry['id'] in ('click','drag','hold','flick','resultMove','blocking'):
-   assert result=='bool', 'Hook result mismatch: '+entry['name']
-  if entry['id']=='lifeNormalized':
-   assert result=='float', 'Hook result mismatch: '+entry['name']
   count += 1
  return count
 

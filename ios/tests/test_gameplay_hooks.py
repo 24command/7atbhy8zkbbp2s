@@ -44,7 +44,8 @@ class GameplayGateTest(unittest.TestCase):
         bad=bytearray(self.judged);bad[r['hooks'][3]['rva']]^=1
         with self.assertRaises(ValueError):hook.patch_binary(bad)
         bad=bytearray(self.judged)
-        pos=bad.index(judge.UUID);bad[pos]^=1
+        uuid, = (cmd["raw"][8:24] for cmd in judge.parse(bad) if cmd["cmd"] == 0x1b)
+        pos=bad.index(uuid);bad[pos]^=1
         with self.assertRaises(ValueError):hook.patch_binary(bad)
         self.assertEqual(self.judged[self.judge_report['code']:self.judge_report['code']+self.judge_report['code_size']],d[self.judge_report['code']:self.judge_report['code']+self.judge_report['code_size']])
         cmds=judge.parse(d)

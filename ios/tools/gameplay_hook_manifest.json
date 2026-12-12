@@ -5,6 +5,8 @@
     "rva": 22551116,
     "args": "",
     "bytes": "ff0303d1",
+    "returns": "void",
+    "static": false,
     "instruction": "sub sp, sp, #0xc0"
   },
   {
@@ -13,6 +15,8 @@
     "rva": 22551916,
     "args": "",
     "bytes": "f44fbea9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x20, x19, [sp, #-0x20]!"
   },
   {
@@ -21,6 +25,8 @@
     "rva": 22622788,
     "args": "",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -29,6 +35,8 @@
     "rva": 22623364,
     "args": "",
     "bytes": "e923bc6d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d9, d8, [sp, #-0x40]!"
   },
   {
@@ -37,6 +45,8 @@
     "rva": 22630580,
     "args": "float noteCode",
     "bytes": "e923bd6d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d9, d8, [sp, #-0x30]!"
   },
   {
@@ -45,6 +55,8 @@
     "rva": 22630812,
     "args": "float noteCode, float judgeTime",
     "bytes": "e923bd6d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d9, d8, [sp, #-0x30]!"
   },
   {
@@ -53,6 +65,8 @@
     "rva": 22631064,
     "args": "float noteCode, float judgeTime, Vector3 judgeTransform, bool isHold",
     "bytes": "ed33ba6d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d13, d12, [sp, #-0x60]!"
   },
   {
@@ -61,6 +75,8 @@
     "rva": 22631572,
     "args": "float noteCode, float judgeTime, Vector3 judgeTransform, bool isHold",
     "bytes": "ed33ba6d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d13, d12, [sp, #-0x60]!"
   },
   {
@@ -69,6 +85,8 @@
     "rva": 22632036,
     "args": "",
     "bytes": "ff0301d1",
+    "returns": "void",
+    "static": false,
     "instruction": "sub sp, sp, #0x40"
   },
   {
@@ -77,6 +95,8 @@
     "rva": 22625708,
     "args": "",
     "bytes": "f657bda9",
+    "returns": "LevelResultInfo",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -85,6 +105,8 @@
     "rva": 22606776,
     "args": "",
     "bytes": "eb2bbc6d",
+    "returns": "bool",
+    "static": false,
     "instruction": "stp d11, d10, [sp, #-0x40]!"
   },
   {
@@ -93,6 +115,8 @@
     "rva": 22608896,
     "args": "",
     "bytes": "e923bd6d",
+    "returns": "bool",
+    "static": false,
     "instruction": "stp d9, d8, [sp, #-0x30]!"
   },
   {
@@ -101,6 +125,8 @@
     "rva": 22614260,
     "args": "",
     "bytes": "e923bc6d",
+    "returns": "bool",
+    "static": false,
     "instruction": "stp d9, d8, [sp, #-0x40]!"
   },
   {
@@ -109,6 +135,8 @@
     "rva": 22610780,
     "args": "",
     "bytes": "e923bd6d",
+    "returns": "bool",
+    "static": false,
     "instruction": "stp d9, d8, [sp, #-0x30]!"
   },
   {
@@ -117,6 +145,8 @@
     "rva": 21636176,
     "args": "LevelResultInfo levelResult",
     "bytes": "f85fbca9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x24, x23, [sp, #-0x40]!"
   },
   {
@@ -125,6 +155,8 @@
     "rva": 21653384,
     "args": "string songsId, string songsLevel, LevelRecord record",
     "bytes": "f85fbca9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x24, x23, [sp, #-0x40]!"
   },
   {
@@ -133,6 +165,8 @@
     "rva": 21653928,
     "args": "",
     "bytes": "ff4301d1",
+    "returns": "void",
+    "static": false,
     "instruction": "sub sp, sp, #0x50"
   },
   {
@@ -141,6 +175,8 @@
     "rva": 22570440,
     "args": "",
     "bytes": "f657bda9",
+    "returns": "IEnumerator",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -149,6 +185,8 @@
     "rva": 22601956,
     "args": "",
     "bytes": "fa67bba9",
+    "returns": "bool",
+    "static": false,
     "instruction": "stp x26, x25, [sp, #-0x50]!"
   },
   {
@@ -157,6 +195,8 @@
     "rva": 22767884,
     "args": "",
     "bytes": "eb2bb86d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d11, d10, [sp, #-0x80]!"
   },
   {
@@ -165,6 +205,8 @@
     "rva": 22751560,
     "args": "",
     "bytes": "f85fbca9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x24, x23, [sp, #-0x40]!"
   },
   {
@@ -173,6 +215,8 @@
     "rva": 22693500,
     "args": "",
     "bytes": "f44fbea9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x20, x19, [sp, #-0x20]!"
   },
   {
@@ -181,6 +225,8 @@
     "rva": 22696460,
     "args": "int index",
     "bytes": "e923bb6d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d9, d8, [sp, #-0x50]!"
   },
   {
@@ -189,6 +235,8 @@
     "rva": 22695748,
     "args": "",
     "bytes": "f85fbca9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x24, x23, [sp, #-0x40]!"
   },
   {
@@ -197,6 +245,8 @@
     "rva": 61115752,
     "args": "",
     "bytes": "f44fbea9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x20, x19, [sp, #-0x20]!"
   },
   {
@@ -205,6 +255,8 @@
     "rva": 22532948,
     "args": "int fingerIndex",
     "bytes": "ed33b76d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d13, d12, [sp, #-0x90]!"
   },
   {
@@ -213,6 +265,8 @@
     "rva": 22534852,
     "args": "int fingerIndex",
     "bytes": "ed33b76d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d13, d12, [sp, #-0x90]!"
   },
   {
@@ -221,6 +275,8 @@
     "rva": 21693252,
     "args": "string keyName",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": true,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -229,6 +285,8 @@
     "rva": 21693456,
     "args": "string keyName, bool value",
     "bytes": "ff0301d1",
+    "returns": "void",
+    "static": true,
     "instruction": "sub sp, sp, #0x40"
   },
   {
@@ -237,6 +295,8 @@
     "rva": 21693688,
     "args": "string keyName, int value",
     "bytes": "ff0301d1",
+    "returns": "void",
+    "static": true,
     "instruction": "sub sp, sp, #0x40"
   },
   {
@@ -245,6 +305,8 @@
     "rva": 21693836,
     "args": "string keyName, float value",
     "bytes": "ff0301d1",
+    "returns": "void",
+    "static": true,
     "instruction": "sub sp, sp, #0x40"
   },
   {
@@ -253,6 +315,8 @@
     "rva": 21694080,
     "args": "string keyName, DateTime value",
     "bytes": "ff0301d1",
+    "returns": "void",
+    "static": true,
     "instruction": "sub sp, sp, #0x40"
   },
   {
@@ -261,6 +325,8 @@
     "rva": 21694288,
     "args": "string keyName, string value",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": true,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -269,6 +335,8 @@
     "rva": 21698628,
     "args": "string keyName, bool value",
     "bytes": "ff0301d1",
+    "returns": "void",
+    "static": true,
     "instruction": "sub sp, sp, #0x40"
   },
   {
@@ -277,6 +345,8 @@
     "rva": 21698860,
     "args": "string keyName, int value",
     "bytes": "ff0301d1",
+    "returns": "void",
+    "static": true,
     "instruction": "sub sp, sp, #0x40"
   },
   {
@@ -285,6 +355,8 @@
     "rva": 21699008,
     "args": "string keyName, float value",
     "bytes": "ff0301d1",
+    "returns": "void",
+    "static": true,
     "instruction": "sub sp, sp, #0x40"
   },
   {
@@ -293,6 +365,8 @@
     "rva": 21699156,
     "args": "string keyName, string value",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": true,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -301,6 +375,8 @@
     "args": "PointerEventData eventData",
     "rva": 61115908,
     "bytes": "f44fbea9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x20, x19, [sp, #-0x20]!"
   },
   {
@@ -309,6 +385,8 @@
     "args": "BaseEventData eventData",
     "rva": 61116076,
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -317,6 +395,8 @@
     "args": "",
     "rva": 21861812,
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -325,6 +405,8 @@
     "args": "GameInformation gameInformation",
     "rva": 21863140,
     "bytes": "f657bda9",
+    "returns": "float",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -333,6 +415,8 @@
     "args": "",
     "rva": 21865088,
     "bytes": "f85fbca9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x24, x23, [sp, #-0x40]!"
   },
   {
@@ -341,6 +425,8 @@
     "args": "",
     "rva": 22503672,
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -349,6 +435,8 @@
     "args": "",
     "rva": 22626292,
     "bytes": "f657bda9",
+    "returns": "IEnumerator",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -357,6 +445,8 @@
     "id": "lifeUpdate",
     "name": "SecretChallengeLifeBar.Update",
     "args": "",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d11, d10, [sp, #-0x50]!"
   },
   {
@@ -365,6 +455,8 @@
     "rva": 22552036,
     "args": "",
     "bytes": "fc6fbaa9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x28, x27, [sp, #-0x60]!"
   },
   {
@@ -373,6 +465,8 @@
     "rva": 22553292,
     "args": "",
     "bytes": "ef3bb66d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d15, d14, [sp, #-0xa0]!"
   },
   {
@@ -381,6 +475,8 @@
     "rva": 22616256,
     "args": "",
     "bytes": "eb2bb86d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d11, d10, [sp, #-0x80]!"
   },
   {
@@ -389,6 +485,8 @@
     "rva": 22537284,
     "args": "UnityEngine.Vector2,PreviewBlockControl&",
     "bytes": "ff8302d1",
+    "returns": "bool",
+    "static": false,
     "instruction": "sub sp, sp, #0xa0"
   },
   {
@@ -397,6 +495,8 @@
     "rva": 22518228,
     "args": "",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -405,6 +505,8 @@
     "rva": 22611964,
     "args": "",
     "bytes": "ed33ba6d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d13, d12, [sp, #-0x60]!"
   },
   {
@@ -413,6 +515,8 @@
     "rva": 22606036,
     "args": "",
     "bytes": "eb2bbb6d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d11, d10, [sp, #-0x50]!"
   },
   {
@@ -421,6 +525,8 @@
     "rva": 22608212,
     "args": "",
     "bytes": "eb2bbb6d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d11, d10, [sp, #-0x50]!"
   },
   {
@@ -429,6 +535,8 @@
     "rva": 22610096,
     "args": "",
     "bytes": "eb2bbb6d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d11, d10, [sp, #-0x50]!"
   },
   {
@@ -437,6 +545,8 @@
     "rva": 22530300,
     "args": "",
     "bytes": "e923ba6d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d9, d8, [sp, #-0x60]!"
   },
   {
@@ -445,6 +555,8 @@
     "rva": 22841828,
     "args": "",
     "bytes": "eb2bbb6d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d11, d10, [sp, #-0x50]!"
   },
   {
@@ -453,6 +565,8 @@
     "rva": 22540916,
     "args": "int,bool",
     "bytes": "eb2bb96d",
+    "returns": "void",
+    "static": false,
     "instruction": "stp d11, d10, [sp, #-0x70]!"
   },
   {
@@ -461,6 +575,8 @@
     "rva": 34282640,
     "args": "string key",
     "bytes": "ff8301d1",
+    "returns": "void",
+    "static": false,
     "instruction": "sub sp, sp, #0x60"
   },
   {
@@ -469,6 +585,8 @@
     "rva": 34282996,
     "args": "",
     "bytes": "f44fbea9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x20, x19, [sp, #-0x20]!"
   },
   {
@@ -477,6 +595,8 @@
     "rva": 21638792,
     "args": "int level",
     "bytes": "ff8301d1",
+    "returns": "LevelStartInfo",
+    "static": false,
     "instruction": "sub sp, sp, #0x60"
   },
   {
@@ -485,6 +605,8 @@
     "rva": 22815016,
     "args": "int level",
     "bytes": "f657bda9",
+    "returns": "LevelStartInfo",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -493,6 +615,8 @@
     "rva": 34283540,
     "args": "",
     "bytes": "ffc301d1",
+    "returns": "void",
+    "static": false,
     "instruction": "sub sp, sp, #0x70"
   },
   {
@@ -501,6 +625,8 @@
     "rva": 22396476,
     "args": "",
     "bytes": "ff8302d1",
+    "returns": "void",
+    "static": false,
     "instruction": "sub sp, sp, #0xa0"
   },
   {
@@ -509,6 +635,8 @@
     "rva": 22784008,
     "args": "",
     "bytes": "f44fbea9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x20, x19, [sp, #-0x20]!"
   },
   {
@@ -517,6 +645,8 @@
     "rva": 21659216,
     "args": "string,out int,out bool[],out bool,out string",
     "bytes": "ff0303d1",
+    "returns": "void",
+    "static": false,
     "instruction": "sub sp, sp, #0xc0"
   },
   {
@@ -525,6 +655,8 @@
     "rva": 21959540,
     "args": "",
     "bytes": "f85fbca9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x24, x23, [sp, #-0x40]!"
   },
   {
@@ -533,6 +665,8 @@
     "rva": 21979488,
     "args": "",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -541,6 +675,8 @@
     "rva": 22108240,
     "args": "",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -549,6 +685,8 @@
     "rva": 25220652,
     "args": "T",
     "bytes": "f657bda9",
+    "returns": "T",
+    "static": true,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -557,6 +695,8 @@
     "rva": 21707092,
     "args": "int",
     "bytes": "ff0301d1",
+    "returns": "void",
+    "static": false,
     "instruction": "sub sp, sp, #0x40"
   },
   {
@@ -565,6 +705,8 @@
     "rva": 21707444,
     "args": "int",
     "bytes": "ff0301d1",
+    "returns": "void",
+    "static": false,
     "instruction": "sub sp, sp, #0x40"
   },
   {
@@ -573,6 +715,8 @@
     "rva": 21708168,
     "args": "int",
     "bytes": "f85fbca9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x24, x23, [sp, #-0x40]!"
   },
   {
@@ -581,6 +725,8 @@
     "rva": 22154384,
     "args": "",
     "bytes": "ff8301d1",
+    "returns": "bool",
+    "static": false,
     "instruction": "sub sp, sp, #0x60"
   },
   {
@@ -589,6 +735,8 @@
     "rva": 22159684,
     "args": "",
     "bytes": "ff0302d1",
+    "returns": "void",
+    "static": false,
     "instruction": "sub sp, sp, #0x80"
   },
   {
@@ -597,6 +745,8 @@
     "rva": 22667212,
     "args": "",
     "bytes": "ffc302d1",
+    "returns": "void",
+    "static": false,
     "instruction": "sub sp, sp, #0xb0"
   },
   {
@@ -605,6 +755,8 @@
     "rva": 22237948,
     "args": "",
     "bytes": "ff8302d1",
+    "returns": "void",
+    "static": false,
     "instruction": "sub sp, sp, #0xa0"
   },
   {
@@ -613,6 +765,8 @@
     "rva": 22245732,
     "args": "",
     "bytes": "fa67bba9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x26, x25, [sp, #-0x50]!"
   },
   {
@@ -621,6 +775,8 @@
     "rva": 22248480,
     "args": "",
     "bytes": "ff0302d1",
+    "returns": "void",
+    "static": false,
     "instruction": "sub sp, sp, #0x80"
   },
   {
@@ -629,6 +785,8 @@
     "rva": 21957708,
     "args": "",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -637,6 +795,8 @@
     "rva": 21958748,
     "args": "",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -645,6 +805,8 @@
     "rva": 21958880,
     "args": "",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -653,6 +815,8 @@
     "rva": 21962704,
     "args": "",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -661,6 +825,8 @@
     "rva": 21968064,
     "args": "",
     "bytes": "f44fbea9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x20, x19, [sp, #-0x20]!"
   },
   {
@@ -669,6 +835,8 @@
     "rva": 22105352,
     "args": "",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -677,6 +845,8 @@
     "rva": 22105564,
     "args": "",
     "bytes": "f85fbca9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x24, x23, [sp, #-0x40]!"
   },
   {
@@ -685,6 +855,8 @@
     "rva": 22120124,
     "args": "",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": false,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -693,6 +865,8 @@
     "rva": 60382936,
     "args": "Scene scene, LoadSceneMode mode",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": true,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -701,6 +875,8 @@
     "rva": 60383140,
     "args": "Scene scene",
     "bytes": "f657bda9",
+    "returns": "void",
+    "static": true,
     "instruction": "stp x22, x21, [sp, #-0x30]!"
   },
   {
@@ -709,6 +885,8 @@
     "rva": 21652768,
     "args": "string songsId, string songsLevel",
     "bytes": "f85fbca9",
+    "returns": "LevelRecord",
+    "static": false,
     "instruction": "stp x24, x23, [sp, #-0x40]!"
   },
   {
@@ -717,6 +895,8 @@
     "rva": 21636688,
     "args": "",
     "bytes": "ff4302d1",
+    "returns": "List<SongsItem>",
+    "static": false,
     "instruction": "sub sp, sp, #0x90"
   },
   {
@@ -725,6 +905,8 @@
     "rva": 21637484,
     "args": "",
     "bytes": "ff8302d1",
+    "returns": "List<SongsItem>",
+    "static": false,
     "instruction": "sub sp, sp, #0xa0"
   }
 ]

@@ -60,8 +60,10 @@ static inline NSString *PMResolveStockIntro(NSString *name) {
     const PMStockIntro *clip = PMStockIntroForName(name.UTF8String);
     NSBundle *bundle = NSBundle.mainBundle;
     if (!clip || ![name isEqualToString:@(clip->reference)] ||
-        ![[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"4.0.4"] ||
-        ![[bundle objectForInfoDictionaryKey:@"CFBundleVersion"] isEqual:@"3"]) return nil;
+        !(([[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"4.0.4"] &&
+           [[bundle objectForInfoDictionaryKey:@"CFBundleVersion"] isEqual:@"3"]) ||
+          ([[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"4.0.5"] &&
+           [[bundle objectForInfoDictionaryKey:@"CFBundleVersion"] isEqual:@"0"]))) return nil;
     return PMStockIntroCopy(clip, [bundle.bundlePath stringByAppendingPathComponent:@"Data"],
                            [NSTemporaryDirectory() stringByAppendingPathComponent:@"PMStockIntro-404"]);
 }
