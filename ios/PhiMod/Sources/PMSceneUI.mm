@@ -200,6 +200,50 @@ void settingsLeave(Runtime&r,const char*reason){if(nativeTabSwitch)return;tabTap
  P owner=target(r,settingRoot);if(r.alive(owner)){P tabs=r.get<P>(owner,"tabAnimators");int index=r.get<int>(owner,"currentTab");if(tabs&&index>=0&&uintptr_t(index)<r.array_length(tabs)){P tr=transform(r,r.arrayAt(tabs,index)),slider=r.get<P>(owner,"sliderController");V2 pos=r.unbox<V2>(r.call(tr,"get_anchoredPosition")),size=r.unbox<V2>(r.call(tr,"get_sizeDelta"));if(slider)r.call(slider,"MoveTo",{"System.Single","System.Single"},{&pos.x,&size.x});}}
 }
 #include "PMSongSearchBridge.inc"
+void closeSongSearch(){
+    using namespace songsearch;
+    if(!panel)return;
+    request=nil;completion=nil;opening=click=false;tick=0;
+    [panel endEditing:YES];[panel removeFromSuperview];panel=nil;
+}
+void searchFrame(Runtime&r,P owner){
+    using namespace songsearch;
+    if(!NSThread.isMainThread || target(r,selectorRoot)!=owner || pmnativecoordinator::transitioning() ||
+       pmnativecoordinator::transitionCoverActive() || PMUnlockMediaBusy() || r.get<bool>(owner,"exit") || r.get<bool>(owner,"disableSongSelector")){
+        closeSongSearch();return;
+    }
+    if(!panel||++tick%6==0||opening||request){
+        P bar=r.get<P>(owner,"topBar"),label=r.get<P>(owner,"sortTypeText");
+        if(!r.alive(bar)||!r.alive(label)||!r.unbox<bool>(r.call(go(r,bar),"get_activeInHierarchy"))){closeSongSearch();return;}
+        CGFloat alpha=r.unbox<float>(r.call(r.call(label,"get_canvasRenderer"),"GetInheritedAlpha"));
+        UIWindow *w=panel.window?:window();
+        if(!w||alpha<=.01){closeSongSearch();return;}
+        if(!panel||tick%30==0||!CGRectEqualToRect(lastBounds,w.bounds)||alpha<.99){
+            CGRect anchor=project(r,bar,label,w);
+            if(CGRectIsEmpty(anchor)||!CGRectIntersectsRect(anchor,w.bounds)){closeSongSearch();return;}
+            if(!panel){
+                panel=[[PMSongSearchPanel alloc] initWithFrame:w.bounds];
+                panel.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+                panel.clickSound=^{click=true;};
+                panel.willOpen=^{opening=true;};
+                panel.selectSong=^(NSDictionary *song,void (^done)(BOOL)){
+                    if(request){done(NO);return;}request=song;completion=[done copy];
+                };
+                [w addSubview:panel];
+            }
+            lastBounds=w.bounds;panel.toolbarAnchor=anchor;
+        }
+        panel.alpha=alpha;
+    }
+    if(click){click=false;try{int cue=0;P play=r.staticValue<P>(r.klass("SEPlayer"),"Play","SEPlayer.play");
+        if(play)r.call(play,"Invoke",{"System.Int32"},{&cue});}catch(const std::exception &e){PMDiagnosticsWrite(e.what());}}
+    if(opening){opening=false;panel.songs=catalog(r,owner);}
+    if(request){
+        NSDictionary *song=request;auto done=completion;request=nil;completion=nil;
+        BOOL ok=NO;try{ok=jump(r,owner,song);}catch(const std::exception &e){PMDiagnosticsWrite(e.what());}
+        if(done)done(ok);
+    }
+}
 void selectorOff(Runtime&r){closeSongSearch();challengeSelection::clear(r);clearSelector(r);}
 void selectorFrame(Runtime&r,P self){runtime=&r;if(modEditorOpen)settingsLeave(r,"selector-active");if(settingRoot){clearTabBackdrop(r);dispose(r,tabRoot,true);dispose(r,settingRoot,false);tabButton=tabText=nullptr;}
  challengeSelection::frame(r,self);
