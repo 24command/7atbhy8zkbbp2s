@@ -4,6 +4,9 @@
 #import "PMDiagnostics.h"
 #import <UIKit/UIKit.h>
 #import "PMSceneUI.hpp"
+#import "PMSongSearchPanel.h"
+#import "PMUnlockMedia.h"
+#include "PMNativeOSCoordinator.hpp"
 #import "PMSettings.h"
 #import "PMRuntime.h"
 #import "PMHookBackend.h"
@@ -196,7 +199,8 @@ bool settingsTabRequest(Runtime&r,void*owner,int index){
 void settingsLeave(Runtime&r,const char*reason){if(nativeTabSwitch)return;tabTap.reset();if(modEditorOpen)PMDiagnosticsWrite((std::string("MOD page leave reason=")+reason).c_str());restore(r,hidden,"SetActive");clearNativeSettings(r);restore(r,animations,"set_enabled");restore(r,mutes,"set_mute");modEditorOpen=false;[[PMModEditor shared] cancel];
  P owner=target(r,settingRoot);if(r.alive(owner)){P tabs=r.get<P>(owner,"tabAnimators");int index=r.get<int>(owner,"currentTab");if(tabs&&index>=0&&uintptr_t(index)<r.array_length(tabs)){P tr=transform(r,r.arrayAt(tabs,index)),slider=r.get<P>(owner,"sliderController");V2 pos=r.unbox<V2>(r.call(tr,"get_anchoredPosition")),size=r.unbox<V2>(r.call(tr,"get_sizeDelta"));if(slider)r.call(slider,"MoveTo",{"System.Single","System.Single"},{&pos.x,&size.x});}}
 }
-void selectorOff(Runtime&r){challengeSelection::clear(r);clearSelector(r);}
+#include "PMSongSearchBridge.inc"
+void selectorOff(Runtime&r){closeSongSearch();challengeSelection::clear(r);clearSelector(r);}
 void selectorFrame(Runtime&r,P self){runtime=&r;if(modEditorOpen)settingsLeave(r,"selector-active");if(settingRoot){clearTabBackdrop(r);dispose(r,tabRoot,true);dispose(r,settingRoot,false);tabButton=tabText=nullptr;}
  challengeSelection::frame(r,self);
  if(target(r,selectorRoot)!=self)makeSelector(r,self);if(!built)return;

@@ -22,6 +22,7 @@ xcrun --sdk iphoneos clang++ \
   -DPM_BUILD_REVISION="\"$REVISION\"" \
   -framework UIKit \
   -framework Foundation \
+  -framework CoreText \
   -framework CoreGraphics \
   -framework CoreImage \
   -framework QuartzCore \
@@ -41,5 +42,6 @@ xcrun --sdk iphoneos clang++ \
   -I"$ROOT/PhiMod/Vendor" \
   -o "$OUT/PhiMod.framework/PhiMod"
 cp "$ROOT/PhiMod/Resources/Info.plist" "$OUT/PhiMod.framework/Info.plist"
+cp "$ROOT/PhiMod/Resources/search.ttf" "$ROOT/PhiMod/Resources/search-LICENSE" "$OUT/PhiMod.framework/"
 /usr/bin/codesign --force --sign - --timestamp=none "$OUT/PhiMod.framework"
 echo "Built: $OUT/PhiMod.framework"

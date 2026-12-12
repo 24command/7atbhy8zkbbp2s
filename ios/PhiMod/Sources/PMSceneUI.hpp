@@ -2,6 +2,8 @@
 #include "PMIL2CPP.hpp"
 namespace pmscene {
 void selectorFrame(pmbridge::Runtime&,void*);
+void closeSongSearch();
+void searchFrame(pmbridge::Runtime&,void*);
 void selectorOff(pmbridge::Runtime&);
 bool settingsPreviewSuspended(pmbridge::Runtime&,void*);
 void settingsFrame(pmbridge::Runtime&,void*);

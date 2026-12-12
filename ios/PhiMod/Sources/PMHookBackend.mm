@@ -1092,6 +1092,8 @@ void onMainlineApplyMapCover(P self,P mi){
 }
 
 void onSelector(P self,P mi){
+ // An OS handoff or a modal can consume Update without disabling the selector.
+ struct SearchGuard { bool presented=false; ~SearchGuard(){if(!presented)pmscene::closeSongSearch();} } searchGuard;
  if(pmsecretcourse::active())contentBoundary("Secret course selector return",[&]{pmsecretcourse::menu(R());});
  clearDoorPresentation();
  if(cancelIdleDoorLaunch(self))pmstory::cancelLaunch();
@@ -1111,6 +1113,7 @@ void onSelector(P self,P mi){
   contentBoundary("Selector difficulty UI",[&]{pmcontent::selectorDifficultyUI(R(),self);});
  contentBoundary("Selector loading",[&]{pmcontent::selectorLoadingFrame(R(),self);});
  contentBoundary("Chapter OS entry",[&]{pmnativecoordinator::selectorFrame(R(),self);});
+ contentBoundary("Song search",[&]{pmscene::searchFrame(R(),self);searchGuard.presented=true;});
 }
 void onSelectorOff(P self,P mi){pmnativecoordinator::abortSelectorEntry(R());if(cancelIdleDoorLaunch(self,true))pmstory::cancelLaunch();try{pmcontent::difficultySelectorOff(R());pmcontent::selectorLoadingEnd(R(),false);pmscene::selectorOff(R());pmunlock::clear(R(),true);}catch(const std::exception&e){lastError=e.what();}orig<VoidFn>(h::selectorOff)(self,mi);}
 void onSetting(P self,P mi){if(!pmscene::settingsPreviewSuspended(R(),self))orig<VoidFn>(h::setting)(self,mi);static std::string previous;try{pmunlock::clear(R());pmscene::settingsFrame(R(),self);previous.clear();}catch(const std::exception&e){lastError=e.what();if(previous!=lastError){previous=lastError;diagf("MOD settings update failed: %s",e.what());}}}
