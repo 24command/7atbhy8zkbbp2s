@@ -31,6 +31,28 @@ def check(ok, reason):
         raise ValueError(reason)
 
 
+def main_app(z):
+    names=z.namelist();apps=[n[:-10] for n in names if re.fullmatch(r'Payload/[^/]+\.app/Info\.plist',n)]
+    check(len(apps)==1 and len(names)==len(set(names)),'IPA 必须包含唯一的应用且文件名不重复')
+    return apps[0]
+
+
+def read_bundle_id(ipa):
+    with ZipFile(ipa) as z:
+        entry=z.getinfo(main_app(z)+'Info.plist')
+        check(entry.file_size <= 16 << 20, '主应用 Info.plist 大小异常')
+        info=plistlib.loads(z.read(entry))
+        value=info.get('CFBundleIdentifier')
+        check(isinstance(value,str) and value,'主应用缺少包名')
+        return value
+
+
+def validate_bundle_id(value):
+    if value:
+        check(re.fullmatch(r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*', value),
+              '包名只能使用英文字母、数字和连字符，各段用英文句点分隔。例如 games.Pigeon.Phimods')
+
+
 def read_framework(path):
     def from_zip(z, nested=True):
         check(sum(i.file_size for i in z.infolist()) < 256 << 20, '框架压缩包过大')
@@ -120,7 +142,8 @@ def prepare(z, app, fw, display_name, icon, share, work, progress):
     return updates
 
 
-def package(ipa,framework,output,display_name=None,icon=None,share_documents=False,progress=lambda n,s:None):
+def package(ipa,framework,output,display_name=None,icon=None,share_documents=False,progress=lambda n,s:None,*,bundle_id=None):
+    validate_bundle_id(bundle_id)
     ipa,framework,output=map(Path,(ipa,framework,output));icon=Path(icon) if icon else None
     check(output.suffix.lower()=='.ipa' and output.parent.is_dir(),'请指定有效的 .ipa 输出文件')
     for src in (ipa,framework,icon):
@@ -130,9 +153,13 @@ def package(ipa,framework,output,display_name=None,icon=None,share_documents=Fal
     fw=read_framework(framework)
     with tempfile.TemporaryDirectory(dir=output.parent,prefix='.phimod-') as temp,ZipFile(ipa) as z:
         work=Path(temp);tmp=work/'out.ipa'
-        names=z.namelist();apps=[n[:-10] for n in names if re.fullmatch(r'Payload/[^/]+\.app/Info\.plist',n)]
-        check(len(apps)==1 and len(names)==len(set(names)),'IPA 必须包含唯一的应用且文件名不重复')
-        app=apps[0]; updates=prepare(z,app,fw,display_name,icon,share_documents,work,progress)
+        app=main_app(z)
+        updates=prepare(z,app,fw,display_name,icon,share_documents,work,progress)
+        if bundle_id:
+            key=app+'Info.plist'
+            info=plistlib.loads(updates[key])
+            info['CFBundleIdentifier']=bundle_id
+            updates[key]=plistlib.dumps(info,fmt=plistlib.FMT_BINARY,sort_keys=False)
         entries=sorted(z.infolist(),key=lambda e:e.header_offset);size=ipa.stat().st_size
         kept=set();last=0
         # Keep the original compressed streams for unmodified game assets.
@@ -166,5 +193,5 @@ def package(ipa,framework,output,display_name=None,icon=None,share_documents=Fal
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('ipa');p.add_argument('framework');p.add_argument('output');p.add_argument('--name');p.add_argument('--icon');p.add_argument('--share-documents',action='store_true');a=p.parse_args()
-    package(a.ipa,a.framework,a.output,a.name,a.icon,a.share_documents,lambda n,s:print(f'{n}% {s}',flush=True))
+    p=argparse.ArgumentParser();p.add_argument('ipa');p.add_argument('framework');p.add_argument('output');p.add_argument('--name');p.add_argument('--bundle-id');p.add_argument('--icon');p.add_argument('--share-documents',action='store_true');a=p.parse_args()
+    package(a.ipa,a.framework,a.output,a.name,a.icon,a.share_documents,lambda n,s:print(f'{n}% {s}',flush=True),bundle_id=a.bundle_id)

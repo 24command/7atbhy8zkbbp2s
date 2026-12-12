@@ -1,6 +1,7 @@
 """Chinese desktop frontend for phimod_pack.package."""
 
 import argparse
+from phimod_pack import read_bundle_id, validate_bundle_id
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread
@@ -14,7 +15,7 @@ def _worker(events, args):
 
     try:
         from phimod_pack import package
-        package(*args, progress)
+        package(*args[:-1], progress, bundle_id=args[-1])
     except (Exception, SystemExit) as exc:
         events.put(('error', 0, str(exc) or type(exc).__name__))
     else:
@@ -35,6 +36,7 @@ class PackWindow:
         self.controls = []
         rows = [('ipa', '原始 IPA', ['选择文件']), ('framework', 'Framework', ['选择 ZIP', '选择目录']),
                 ('output', '输出 IPA', ['另存为']), ('name', '应用名称', []),
+                ('bundle', '应用包名 (Bundle ID)', []),
                 ('icon', '应用图标', ['选择图片', '旧图标目录'])]
         for row, (key, title, actions) in enumerate(rows):
             ttk.Label(panel, text=title).grid(row=row, column=0, sticky='w', padx=(0, 12))
@@ -47,20 +49,34 @@ class PackWindow:
                                     command=lambda k=key, i=index: self.choose(k, i))
                 button.grid(row=row, column=2 + index, padx=(6, 0), sticky='ew')
                 self.controls.append(button)
-        ttk.Label(panel, text='名称或图标留空时保留原设置。建议使用正方形 PNG 图片。').grid(
-            row=5, column=1, columnspan=3, sticky='w')
+        ttk.Label(panel, text='包名、名称或图标留空时保留原设置。更改包名后请用匹配的标识签名。').grid(
+            row=6, column=1, columnspan=3, sticky='w')
         self.share = tk.BooleanVar(root, False)
         check = ttk.Checkbutton(panel, text='在“文件”App 中显示应用的 Documents 文件夹', variable=self.share)
-        check.grid(row=6, column=1, columnspan=3, sticky='w', pady=14)
+        check.grid(row=7, column=1, columnspan=3, sticky='w', pady=14)
         self.controls.append(check)
         self.bar = ttk.Progressbar(panel, maximum=100)
-        self.bar.grid(row=7, column=0, columnspan=4, sticky='ew')
+        self.bar.grid(row=8, column=0, columnspan=4, sticky='ew')
         self.status = tk.StringVar(root, '准备就绪')
         ttk.Label(panel, textvariable=self.status, wraplength=460).grid(
-            row=8, column=0, columnspan=2, sticky='w', pady=(12, 0))
+            row=9, column=0, columnspan=2, sticky='w', pady=(12, 0))
         start = ttk.Button(panel, text='开始打包', command=self.start)
-        start.grid(row=8, column=2, columnspan=2, sticky='ew', pady=(12, 0), padx=(6, 0))
+        start.grid(row=9, column=2, columnspan=2, sticky='ew', pady=(12, 0), padx=(6, 0))
         self.controls.append(start)
+
+        self.fields['ipa'].trace_add('write', self.load_bundle)
+
+    def load_bundle(self, *_):
+        self.fields['bundle'].set('')
+        path = Path(self.fields['ipa'].get().strip())
+        if path.suffix.lower() != '.ipa' or not path.is_file():
+            self.status.set('请选择原始 IPA 文件。')
+            return
+        try:
+            self.fields['bundle'].set(read_bundle_id(path))
+            self.status.set('已读取原包名，可直接编辑。')
+        except Exception as exc:
+            self.status.set(f'读取包名失败，{exc or type(exc).__name__}')
 
     def choose(self, key, directory):
         if directory:
@@ -93,7 +109,8 @@ class PackWindow:
             raise ValueError('找不到指定的图标图片或目录。')
         if output.exists() and any(output.samefile(p) for p in (ipa, framework, icon) if p):
             raise ValueError('输出文件不能覆盖输入文件。')
-        return ipa, framework, output, values['name'] or None, icon, self.share.get()
+        validate_bundle_id(values['bundle'])
+        return ipa, framework, output, values['name'] or None, icon, self.share.get(), values['bundle'] or None
 
     def busy(self, running):
         self.running = running
@@ -157,9 +174,9 @@ def smoke_test(root):
     statuses = []
     ui.status.trace_add('write', lambda *_: statuses.append(ui.status.get()))
 
-    def fake(*args):
+    def fake(*args, bundle_id):
         assert current_thread() != main_thread()
-        calls.append(args[:-1])
+        calls.append((*args[:-1], bundle_id))
         args[-1](42, '正在处理')
         if len(calls) == 1:
             raise RuntimeError('模拟失败')
@@ -169,12 +186,20 @@ def smoke_test(root):
             messagebox, 'showerror') as error, patch.object(messagebox, 'showinfo') as done:
         base = Path(directory)
         ipa, framework, output = base / '原始.ipa', base / '库.zip', base / '输出.ipa'
-        ipa.touch()
+        import plistlib
+        from zipfile import ZipFile
+        with ZipFile(ipa, 'w') as z:
+            z.writestr('Payload/Test.app/Info.plist', plistlib.dumps(
+                {'CFBundleIdentifier':'games.Pigeon.Phigros'}, fmt=plistlib.FMT_BINARY))
+        ui.fields['bundle'].set('previous.app')
+
         framework.touch()
         for key, path in [('ipa', ipa), ('framework', framework), ('output', output)]:
             ui.fields[key].set(str(path))
+        assert ui.fields['bundle'].get() == 'games.Pigeon.Phigros'
         for attempt in range(2):
             if attempt:
+                ui.fields['bundle'].set('games.Pigeon.Phimods')
                 ui.fields['name'].set('测试')
                 ui.fields['icon'].set(str(base))
                 ui.fields['framework'].set(str(base))
@@ -185,8 +210,8 @@ def smoke_test(root):
                 root.update()
                 time.sleep(.01)
             assert not ui.running and not ui.controls[-1].instate(['disabled'])
-        assert calls == [(ipa, framework, output, None, None, False),
-                         (ipa, base, output, '测试', base, True)]
+        assert calls == [(ipa, framework, output, None, None, False, 'games.Pigeon.Phigros'),
+                         (ipa, base, output, '测试', base, True, 'games.Pigeon.Phimods')]
         error.assert_called_once_with('打包失败', '模拟失败', parent=root)
         assert statuses.count('42%  正在处理') == 2
         done.assert_called_once()
