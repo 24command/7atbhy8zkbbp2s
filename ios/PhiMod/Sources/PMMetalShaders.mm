@@ -1,6 +1,7 @@
 #import "PMMetalShaders.h"
 #import "PMDiagnostics.h"
 #import "PMHUDNoise.h"
+#include "PMChartModes.hpp"
 #import "PMRPENSkinResource.h"
 #import "PMSongInterruption.h"
 #import <Metal/Metal.h>
@@ -209,9 +210,7 @@ void PMMetalShadersTick(double time){
   lastToken=generation.load();report([NSString stringWithFormat:@"Metal main display handoff: registered=%u consumed=%u",scheduledSeen.load(),commitSeen.load()]);
  }
 }
-void PMMetalShadersLoad(NSString*folder){
- PMMetalShadersClear();if(!folder.length)return;
- NSString*effects=[NSString stringWithContentsOfFile:[folder stringByAppendingPathComponent:@"effects.tsv"] encoding:NSUTF8StringEncoding error:nil];BOOL hasEffects=[effects hasPrefix:@"F "]||[effects containsString:@"\nF "];
+static bool hasShippedNoiseSkin(NSString *folder){
  // Small import-generated metadata, never parse source.rpe.json on the Unity thread.
  NSString *mp=[folder stringByAppendingPathComponent:@"conversion.json"];
  unsigned long long bytes=[[[NSFileManager defaultManager] attributesOfItemAtPath:mp error:nil] fileSize];
@@ -227,6 +226,14 @@ void PMMetalShadersLoad(NSString*folder){
    if(PMRPENSkinFile(folder,[@"shader/" stringByAppendingString:name],@"main.glsl")){hasNoiseSkin=true;break;}
   }
  }
+ return hasNoiseSkin;
+}
+void PMMetalShadersLoad(NSString*folder){
+ PMMetalShadersClear();if(!folder.length)return;
+ NSString*effects=[NSString stringWithContentsOfFile:[folder stringByAppendingPathComponent:@"effects.tsv"] encoding:NSUTF8StringEncoding error:nil];BOOL hasEffects=[effects hasPrefix:@"F "]||[effects containsString:@"\nF "];
+ // Both metadata and legacy discovery belong to the shipped region route.
+ // Global effects still use the final drawable under Noise and Clear Noise.
+ const bool hasNoiseSkin=pmmodes::useShippedNoise() && hasShippedNoiseSkin(folder);
  if(!hasEffects && !hasNoiseSkin)return;
  try{
   device=MTLCreateSystemDefaultDevice();if(!device){report(@"Shader unavailable: Metal device missing");return;}

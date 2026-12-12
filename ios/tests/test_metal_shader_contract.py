@@ -18,6 +18,23 @@ class MetalShaderContract(unittest.TestCase):
   self.assertIn('PMMetalShadersClear()',features)
   self.assertIn('PMMetalShadersTick(',features)
   self.assertIn('-framework Metal',(R/'build_unsigned.sh').read_text(encoding='utf-8'))
+ def test_shipped_regions_follow_frozen_gameplay_without_disabling_globals(self):
+  src=R/'PhiMod/Sources'
+  modes=(src/'PMChartModes.mm').read_text('utf8')
+  backend=(src/'PMHookBackend.mm').read_text('utf8')
+  metal=(src/'PMMetalShaders.mm').read_text('utf8')
+  self.assertIn('pmmodes::prepare(R(),self,frozenOptions)',backend)
+  self.assertRegex(backend,r'if\(frozenOptions.noise \|\| frozenOptions.clearNoise\) pmrpen::clear\(R\(\)\);\s+else pmrpen::install')
+  self.assertIn('bool useShippedNoise(){return !options.noise && !options.clearNoise;}',modes)
+  self.assertIn('if(options.clearNoise&&!options.noise)',modes)  # replacement wins ties
+  discovery,load=metal.split('static bool hasShippedNoiseSkin(',1)[1].split('void PMMetalShadersLoad(',1)
+  self.assertIn('rpenNoiseSkin',discovery)
+  self.assertIn('PMRPENSkinFile(',discovery)  # legacy exports
+  gate='const bool hasNoiseSkin=pmmodes::useShippedNoise() && hasShippedNoiseSkin(folder);'
+  self.assertLess(load.index('PMMetalShadersClear();'),load.index(gate))
+  self.assertIn('if(!hasEffects && !hasNoiseSkin)return;',load)
+  self.assertIn('if(hasNoiseSkin)PMHUDNoiseBegin(folder,gameLayer);',load)
+  self.assertLess(load.index('if(!hasEffects)return;'),load.index('auto ready=parse('))
  def test_legacy_window_and_material_reuse_are_scoped(self):
   s=(R/'PhiMod/Sources/PMMetalShaders.mm').read_text('utf8')
   self.assertIn('PMGameplayUnityView()',s);self.assertIn('if(layer && layer.device==device)gameLayer=layer',s)

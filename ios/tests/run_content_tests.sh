@@ -15,6 +15,9 @@ clang++ -std=c++17 -fobjc-arc -DPMDOOR_RUN_HOST_TEST -framework Foundation -fram
 clang++ -std=c++17 -fobjc-arc -DPMDOOR_RUN_HOST_TEST -framework Foundation -framework CoreFoundation \
   "$ROOT/tests/PMTimedDoorTransportTest.mm" "$ROOT/PhiMod/Sources/PMDoorRun.mm" "$ROOT/PhiMod/Sources/PMOSAuthorProgress.mm" -o "$OUT/doorrun"
 "$OUT/doorrun"
+clang++ -std=c++17 -fobjc-arc -framework Foundation -framework CoreFoundation "$ROOT/tests/PMCustomScoreStoreTest.mm" -o "$OUT/host"
+"$OUT/host" "$OUT" write
+"$OUT/host" "$OUT" verify
 python3 "$ROOT/tests/test_chart_offset_404.py"
 clang++ -std=c++17 -fobjc-arc -framework Foundation "$ROOT/tests/PMNoiseSourceTest.mm" "$ROOT/PhiMod/Sources/PMNoiseSource.mm" -o "$OUT/host"
 "$OUT/host"

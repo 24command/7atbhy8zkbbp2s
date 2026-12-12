@@ -77,7 +77,7 @@ class NativeSongInterruption(unittest.TestCase):
             self.assertLess(function.index(gate), function.index(competing))
             self.assertLess(function.index(gate), function.index('orig<'))
         manifest = json.loads((ROOT / 'tools/gameplay_hook_manifest.json').read_bytes())
-        self.assertEqual(len(manifest), 88)
+        self.assertEqual(len(manifest), 91)
         self.assertNotIn('songinterruption', '\n'.join(x['id'] for x in manifest).lower())
         callbacks = BACKEND.split('P callbacks[h::Count]={', 1)[1].split('};', 1)[0]
         self.assertNotIn('songinterruption', callbacks)

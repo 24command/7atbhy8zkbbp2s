@@ -91,6 +91,9 @@ inline constexpr ExpectedEntry expected[]={
  {0x15186bcu,0xa9bd57f6u}, // osC9Phase2OnDestroy
  {0x3995ed8u,0xa9bd57f6u}, // osSceneLoaded
  {0x3995fa4u,0xa9bd57f6u}, // osSceneUnloaded
+ {0x14a6520u,0xa9bc5ff8u}, // getRecord
+ {0x14a2650u,0xd10243ffu}, // saveSongs
+ {0x14a296cu,0xd10283ffu}, // summarySongs
 };
 static_assert(sizeof(expected)/sizeof(expected[0])==Count,"Offline hook manifest must match callback protocol");
 }

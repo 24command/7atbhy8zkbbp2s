@@ -63,7 +63,15 @@ int main(int argc, char **argv) { @autoreleasepool {
                 NSLog(@"Import %d: missing %@ in %@", i+1, file, folder); return 1;
             }
         }
+        if (i==2 && (![row[@"offsetMs"] isEqual:@(-37.5)] ||
+                     [store managerOffsetMsForChart:row[@"id"]] != -37.5)) {
+            NSLog(@"Manager correction lost on export/reimport"); return 1;
+        }
         if (i==1) {
+            NSDictionary *edited = [store snapshot];
+            NSMutableDictionary *song = [edited[@"songs"] lastObject];
+            song[@"offsetMs"] = @(-37.5);
+            if (![store commit:edited error:&error]) { NSLog(@"Save failed: %@", error); return 1; }
             NSURL *out = [store exportSong:row[@"id"] error:&error];
             // The next store initialization cleans exports/. Keep the test input outside it.
             roundTrip = [NSURL fileURLWithPath:[testRoot stringByAppendingPathComponent:@"roundtrip.zip"]];

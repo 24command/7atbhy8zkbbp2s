@@ -94,6 +94,9 @@ enum Index : std::uint32_t {
  osC9Phase2OnDestroy=85,
  osSceneLoaded=86,
  osSceneUnloaded=87,
+ getRecord=88,
+ saveSongs=89,
+ summarySongs=90,
  Count
 };
 struct Entry {std::uint32_t site,original;std::uint64_t gateway;};

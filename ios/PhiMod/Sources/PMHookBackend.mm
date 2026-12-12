@@ -1,4 +1,6 @@
 #import "PMDifficultyMetadata.h"
+#include "PMIL2CPP.hpp"
+#include "PMCustomScoreRuntime.hpp"
 #include "PMChartOffsetRuntime.hpp"
 #include "PMPauseOffset.hpp"
 #import "PMDoorRun.h"
@@ -51,7 +53,7 @@ using pmbridge::P;
 using pmbridge::Runtime;
 namespace h=phimod::hooks;
 __attribute__((used)) static const char PMGameplayProtocol[16]="PMGameplay-v2";
-__attribute__((used)) static const char PMGameplayBuild[]="PMGameplay-contract-v2-88-ios404";
+__attribute__((used)) static const char PMGameplayBuild[]="PMGameplay-contract-v2-91-ios404";
 struct V3{float x,y,z;};
 struct V2{float x,y;};
 struct Color{float r,g,b,a;};
@@ -718,7 +720,49 @@ P onResultInfo(P self,P mi){
  return result;
 }
 void onRecord(P self,P result,P mi){if(!pmsecretcourse::active()&&!guard.load())orig<void(*)(P,P,P)>(h::record)(self,result,mi);}
-void onSetRecord(P self,P id,P level,P record,P mi){if(!pmsecretcourse::active()&&!guard.load())orig<void(*)(P,P,P,P,P)>(h::setRecord)(self,id,level,record,mi);}
+// These two stock calls enumerate save content and cloud summary respectively.
+// Other callers (including selectors) must retain the expanded catalog.
+template<h::Index I,uintptr_t ReturnRVA> __attribute__((noinline)) P onSaveCatalog(P self,P mi){
+ const auto caller=reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+ if(caller==reinterpret_cast<uintptr_t>(rt->imageHeader)+ReturnRVA)self=pmcontent::officialSaveCatalog(*rt,self);
+ return orig<P(*)(P,P)>(I)(self,mi);
+}
+bool customRecordID(P song){
+ if(!song||rt->string_length(song)<4)return false;
+ auto p=rt->string_chars(song);return p[0]=='p'&&p[1]=='m'&&p[2]=='_';
+}
+P onGetRecord(P self,P song,P level,P mi){
+ auto native=orig<P(*)(P,P,P,P)>(h::getRecord);
+ if(!customRecordID(song))return native(self,song,level,mi);
+ @autoreleasepool {try{
+  auto &r=R();NSString *sid=r.string(song),*slot=r.string(level);NSError *error=nil;
+  NSDictionary *row=pmlocal::store().get(sid,slot,&error);
+  if(!row){
+   // Older releases stored these under native keys. Migrate existing bests
+   // read-only on first access. Empty slots do not cause file writes.
+   P old=native(self,song,level,mi);
+   if(old&&!error){NSDictionary *v=pmlocal::values(r,old,sid,slot);
+    if([v[@"s"] intValue]||[v[@"a"] floatValue]||[v[@"c"] intValue])pmlocal::store().merge(@[v],nullptr,&error);}
+   if(error)diagf("Custom score read: %s",error.localizedDescription.UTF8String);
+   return old;
+  }
+  // UpdateRecord mutates this object. Never return a shared instance that a
+  // preview or protected attempt could modify without calling SetSongRecord.
+  P rec=r.object_new(r.klass("LevelRecord"));r.call(rec,".ctor");
+  r.put(rec,"s",[row[@"s"] intValue]);r.put(rec,"a",[row[@"a"] floatValue]);r.put(rec,"c",[row[@"c"] intValue]);return rec;
+ }catch(const std::exception&e){diagf("Custom score lookup: %s",e.what());return native(self,song,level,mi);}}
+}
+void onSetRecord(P self,P song,P level,P record,P mi){
+ if(pmsecretcourse::active()||guard.load())return;
+ if(!customRecordID(song)){orig<void(*)(P,P,P,P,P)>(h::setRecord)(self,song,level,record,mi);return;}
+ if(!record||!level)return;
+ @autoreleasepool {try{
+  auto &r=R();NSDictionary *v=pmlocal::values(r,record,r.string(song),r.string(level));
+  NSUInteger changed=0;NSError *error=nil;
+  if(!pmlocal::store().merge(@[v],&changed,&error)){diagf("Custom score save failed: %s",error.localizedDescription.UTF8String);return;}
+  if(changed)[PMContentStore.shared scoresChanged];
+ }catch(const std::exception&e){diagf("Custom score save: %s",e.what());}}
+}
 void onRanking(P self,P mi){if(pmsecretcourse::active()||guard.load())return;try{pmcontent::ranking(R(),self,mi,orig<VoidFn>(h::ranking));}catch(const std::exception&e){diagf("Content ranking isolation: %s",e.what());}}
 void onDelete(P key,P mi){if(!pmsecretcourse::active()&&!guard.load())orig<VoidFn>(h::DeleteKey)(key,mi);}
 template<h::Index I>void saveInt(P key,int value,P mi){if(!pmsecretcourse::active()&&!guard.load())orig<void(*)(P,int,P)>(I)(key,value,mi);}
@@ -1343,11 +1387,14 @@ bool pmsecretcourse::backendReady(){return ready&&!broken;}
     reinterpret_cast<P>(onOSController<h::osC9Phase2Start, os::Route::C9Phase2>),
     reinterpret_cast<P>(onOSController<h::osC9Phase2OnDestroy, os::Route::C9Phase2>),
     reinterpret_cast<P>(onOSSceneLoaded),
-    reinterpret_cast<P>(onOSSceneUnloaded)};
+    reinterpret_cast<P>(onOSSceneUnloaded),
+    reinterpret_cast<P>(onGetRecord),
+    reinterpret_cast<P>(onSaveCatalog<h::saveSongs,0x1571978>),
+    reinterpret_cast<P>(onSaveCatalog<h::summarySongs,0x1564d58>)};
   auto slots=reinterpret_cast<h::Slot*>(const_cast<uint8_t*>(base)+state);
   for(uint32_t i=0;i<h::Count;++i)__atomic_store_n(&slots[i].callback,reinterpret_cast<uint64_t>(callbacks[i]),__ATOMIC_RELEASE);
   os::hooksInstalled();
-  ready=true;lastError="88 offline entry hooks v2 installed; verify on device";diagf("PMHookBackend.install success hooks=%u judgeUpdate=1 audioUpdate=1",h::Count);return [self status];
+  ready=true;lastError="91 offline entry hooks v2 installed; verify on device";diagf("PMHookBackend.install success hooks=%u judgeUpdate=1 audioUpdate=1",h::Count);return [self status];
  }catch(const std::exception&e){lastError=e.what();if(installAttempts<=3||installAttempts%10==0)diagf("PMHookBackend.install failed: %s",e.what());return [self status];}
  }@catch(NSException*e){lastError=std::string("Initialization exception: ")+(e.reason.UTF8String?:e.name.UTF8String);if(installAttempts<=3||installAttempts%10==0)diagf("PMHookBackend.install failed: %s",lastError.c_str());return [self status];}
 }

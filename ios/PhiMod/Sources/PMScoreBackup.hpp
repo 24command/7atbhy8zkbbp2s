@@ -3,6 +3,7 @@
 #import "PMContentStore.h"
 #import "PMDifficultyMetadata.h"
 #include "PMUnlockRuntime.hpp"
+#include "PMCustomScoreRuntime.hpp"
 
 // A picker is presented from the MOD settings page on the Unity main thread.
 @interface PMScorePicker : NSObject <UIDocumentPickerDelegate>
@@ -55,25 +56,11 @@ static NSString *restore(Runtime &r, NSURL *url) {
         if (![identifier isKindOfClass:NSString.class] || ![level isKindOfClass:NSString.class] || [seen containsObject:identifier] || !numeric(row[@"s"],1000000,true) || !numeric(row[@"a"],100,false) || !numeric(row[@"c"],1,true)) return @"记录重复或数值无效，未导入。";
         [seen addObject:identifier];if ([songs[identifier] isEqual:level]) [matched addObject:row];
     }
+    // Read matching legacy bests first, then atomically merge the entire import.
+    // No GameInformation.SetSongRecord or global settings writes are needed.
     P game=r.mainGame();NSUInteger written=0;
-    try {
-        for (NSDictionary *row in matched) {
-            NSString *identifier=row[@"id"],*level=row[@"level"];
-            NSDictionary *current=read(r,game,identifier,level);
-            int score=std::max([row[@"s"] intValue],[current[@"s"] intValue]);
-            int fc=std::max([row[@"c"] intValue],[current[@"c"] intValue]);
-            float acc=std::max([row[@"a"] floatValue],[current[@"a"] floatValue]);
-            NSDictionary *merged=@{@"s":@(score),@"a":@(acc),@"c":@(fc)};
-            if ([merged isEqual:current]) continue;
-            P rec=r.object_new(r.klass("LevelRecord")); r.call(rec,".ctor");r.put(rec,"s",score);r.put(rec,"a",acc);r.put(rec,"c",fc);
-            r.call(game,"SetSongRecord",{"System.String","System.String","LevelRecord"},{r.managedString(identifier),r.managedString(level),rec});
-            if (![read(r,game,identifier,level) isEqual:merged]) throw std::runtime_error("Record was not saved");
-            ++written;
-        }
-    } catch(const std::exception &e) {
-        [PMContentStore.shared scoresChanged];pmunlock::difficultyChanged(r);
-        return [NSString stringWithFormat:@"已写入 %lu 首后停止。请检查存档保护或重启后重新导入。\n%s",(unsigned long)written,e.what()];
-    }
+    for (NSDictionary *row in matched) read(r,game,row[@"id"],row[@"level"]);
+    if(!pmlocal::store().merge(matched,&written,&error))return error.localizedDescription?:@"本地成绩保存失败。";
     if (written) { [PMContentStore.shared scoresChanged];pmunlock::difficultyChanged(r); }
     return [NSString stringWithFormat:@"已更新 %lu 首，保留较好成绩。跳过 %lu 条未匹配的谱面记录。",(unsigned long)written,(unsigned long)(seen.count-matched.count)];
 }

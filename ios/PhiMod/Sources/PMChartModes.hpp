@@ -5,6 +5,7 @@ namespace pmmodes {
 using pmbridge::P;using pmbridge::Runtime;
 struct Point {float x,y;};
 void prepare(Runtime&,P,const phimod::Options&);
+bool useShippedNoise();
 void clear(Runtime&);
 void restartSegment(Runtime&);
 void beforeCodes(Runtime&,P);

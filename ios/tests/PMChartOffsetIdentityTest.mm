@@ -1,6 +1,12 @@
 #import "../PhiMod/Sources/PMChartOffset.h"
+#import "../PhiMod/Sources/PMManagerOffset.h"
 #include <cassert>
 int main() { @autoreleasepool {
+    assert([PMManagerOffsetMs(nil) isEqual:@0]);
+    assert([PMManagerOffsetMs(@" +125.5 ") isEqual:@125.5]);
+    assert([PMManagerOffsetMs(@(-675.25)) isEqual:@(-675.25)]);
+    for (id invalid in @[@"", @"1ms", @"1 2", @"nan", @"inf", @"1e100", @YES, NSNull.null])
+        assert(!PMManagerOffsetMs(invalid));
     NSString *a = PMChartOffsetKey(@"pm_extra_a",@"PM/pm_extra_a/chart@1");
     assert([a isEqual:PMChartOffsetInstalledKey(@"pm_extra_a")]);
     assert([a isEqual:PMChartOffsetKey(@"pm_extra_a",@"PM/pm_extra_a/chart@289")]);

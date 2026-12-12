@@ -1,5 +1,8 @@
 #import "PMAvatarUI.h"
 #import <UIKit/UIKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import "PMCoverImage.h"
+#include "../Core/PMCoverGeometry.hpp"
 #import "PhiModBootstrap.h"
 #import "PMSettings.h"
 #import "PMRuntime.h"
@@ -14,6 +17,34 @@
 static const NSInteger PMOverlayRootTag = 0x50484D4F;
 static NSString * const PMBubbleXKey = @"phimod.ios.bubble.x";
 static NSString * const PMBubbleYKey = @"phimod.ios.bubble.y";
+
+static NSString * const PMBubbleIconKey = @"phimod.ios.bubble.icon.png";
+static const NSUInteger PMBubbleIconMaxBytes = 256 * 1024;
+static const NSUInteger PMBubbleIconSide = 156; // 52 points at 3x
+
+static NSData *PMBubbleIconPNG(NSURL *url) {
+    const NSUInteger maxInput = 20 * 1024 * 1024;
+    NSFileHandle *file = [NSFileHandle fileHandleForReadingFromURL:url error:NULL];
+    NSData *input = [file readDataUpToLength:maxInput + 1 error:NULL];
+    [file closeAndReturnError:NULL];
+    if (!input.length || input.length > maxInput) return nil;
+    NSError *error = nil;
+    UIImage *image = PMDecodeCoverData(input, &error);
+    if (!image) return nil;
+    CGSize size = CGSizeMake(PMBubbleIconSide, PMBubbleIconSide);
+    auto rect = pmcover::fit(image.size.width, image.size.height, size.width, size.height, true);
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+    format.scale = 1;
+    format.opaque = NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+    UIImage *icon = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        // Clip the pixels so the button can keep its outer shadow.
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, size.width, size.height)] addClip];
+        [image drawInRect:CGRectMake(rect.x, rect.y, rect.w, rect.h)];
+    }];
+    NSData *png = UIImagePNGRepresentation(icon);
+    return png.length <= PMBubbleIconMaxBytes ? png : nil;
+}
 
 @interface PMPassthroughView : UIView
 @property(nonatomic, copy) void (^layoutCallback)(void);
@@ -30,7 +61,8 @@ static NSString * const PMBubbleYKey = @"phimod.ios.bubble.y";
 }
 @end
 
-@interface PMOverlayController : NSObject
+@interface PMOverlayController : NSObject <UIDocumentPickerDelegate>
+@property(nonatomic, assign) NSUInteger bubbleIconRequest;
 @property(nonatomic, weak) UIWindow *window;
 @property(nonatomic, strong) PMPassthroughView *root;
 @property(nonatomic, strong) UIButton *bubble;
@@ -141,6 +173,51 @@ static UIColor *PMColor(uint32_t argb) {
     NSDictionary *r=[PMRuntime applyJudgeSettings:YES perfectMs:[s[@"perfect"] doubleValue] goodMs:[s[@"good"] doubleValue]];
     self.statusLabel.text=r[@"message"];
 }
+- (void)refreshBubbleIcon {
+    NSData *png = [NSUserDefaults.standardUserDefaults dataForKey:PMBubbleIconKey];
+    UIImage *icon = png.length && png.length <= PMBubbleIconMaxBytes ? [UIImage imageWithData:png] : nil;
+    if (icon.size.width != PMBubbleIconSide || icon.size.height != PMBubbleIconSide) icon = nil;
+    [self.bubble setBackgroundImage:icon forState:UIControlStateNormal];
+    [self.bubble setTitle:icon ? nil : @"Φ" forState:UIControlStateNormal];
+}
+
+- (void)restoreDefaultBubbleIcon {
+    ++self.bubbleIconRequest;
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PMBubbleIconKey];
+    [self refreshBubbleIcon];
+    self.statusLabel.text = @"已恢复默认浮窗图标";
+}
+
+- (void)chooseBubbleIcon {
+    UIViewController *presenter = self.window.rootViewController;
+    while (presenter.presentedViewController) presenter = presenter.presentedViewController;
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTTypeImage] asCopy:YES];
+    picker.allowsMultipleSelection = NO;
+    picker.delegate = self;
+    [presenter presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *url = urls.firstObject;
+    if (!url.isFileURL) return;
+    NSUInteger request = ++self.bubbleIconRequest;
+    self.statusLabel.text = @"正在处理浮窗图标…";
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSData *png = PMBubbleIconPNG(url);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (request != self.bubbleIconRequest) return;
+            if (!png.length) {
+                self.statusLabel.text = @"无法读取浮窗图标，请选择不超过 20 MB 的有效图片";
+                return;
+            }
+            [NSUserDefaults.standardUserDefaults setObject:png forKey:PMBubbleIconKey];
+            [self refreshBubbleIcon];
+            self.statusLabel.text = @"浮窗图标已保存";
+        });
+    });
+}
+
 - (void)buildInWindow:(UIWindow *)window {
     self.root = [[PMPassthroughView alloc] initWithFrame:window.bounds];
     __weak PMOverlayController *weakSelf = self;
@@ -162,7 +239,8 @@ static UIColor *PMColor(uint32_t argb) {
     self.bubble.layer.shadowOpacity = 0.35;
     self.bubble.layer.shadowRadius = 8;
     self.bubble.layer.shadowOffset = CGSizeMake(0, 3);
-    [self.bubble setTitle:@"Φ" forState:UIControlStateNormal];
+    self.bubble.accessibilityLabel = @"PhiMod";
+    [self refreshBubbleIcon];
     [self.bubble setTitleColor:PMColor(0xff71e1cf) forState:UIControlStateNormal];
     self.bubble.titleLabel.font = [UIFont systemFontOfSize:28 weight:UIFontWeightMedium];
     [self.bubble addTarget:self action:@selector(togglePanel) forControlEvents:UIControlEventTouchUpInside];
@@ -357,7 +435,11 @@ static UIColor *PMColor(uint32_t argb) {
   }
  }
 
- if(self.selectedTab==4){[self.body addArrangedSubview:[self textButton:@"\u81ea\u5b9a\u4e49\u5934\u50cf" action:@selector(openAvatar)]];[self addSetting:@"opacity" title:@"浮窗透明度 0–1（立即生效）" boolean:NO];[self addSetting:@"showShortcuts" title:@"选曲快捷按钮" boolean:YES];[self addSetting:@"shortcutAutoPlay" title:@"\u9009\u66f2\u5feb\u6377\uff1aAutoPlay" boolean:YES];[self addSetting:@"shortcutNoise" title:@"\u9009\u66f2\u5feb\u6377\uff1a\u566a\u57df" boolean:YES];[self addSetting:@"shortcutUnified" title:@"\u9009\u66f2\u5feb\u6377\uff1a\u7edf\u4e00\u952e\u578b" boolean:YES];[self addSetting:@"shortcutChallenge" title:@"\u9009\u66f2\u5feb\u6377\uff1aAP / FC" boolean:YES];[self addSetting:@"shortcutHp" title:@"\u9009\u66f2\u5feb\u6377\uff1aHP" boolean:YES];[self addSetting:@"shortcutFullScreen" title:@"\u9009\u66f2\u5feb\u6377\uff1a\u5168\u5c4f\u5224\u5b9a" boolean:YES];[self addSetting:@"shortcutEarlyLate" title:@"选曲快捷：Early / Late" boolean:YES];[self addSetting:@"shortcutAccuracy" title:@"\u9009\u66f2\u5feb\u6377\uff1a\u5b9e\u65f6 ACC" boolean:YES];[self addSetting:@"dynamicLargeTextures" title:@"大型纹理（最长边 4096；更高内存占用）" boolean:YES];[self addSetting:@"skinEnabled" title:@"\u542f\u7528\u5f53\u524d\u76ae\u80a4 / \u8d44\u6e90\u5305" boolean:YES];[self addSetting:@"customDrawer" title:@"\u81ea\u5b9a\u4e49\u5feb\u6377\u62bd\u5c49\uff08\u5f85\u63a5\u5165\uff09" boolean:YES];[self addSetting:@"legacyEffects" title:@"\u65e7\u8c31\u4e13\u5c5e\u7279\u6548\uff08\u5f85\u63a5\u5165\uff09" boolean:YES];[self.body addArrangedSubview:[self label:@"RPE 视频与 Shader 扩展由谱面资源自动检测；资源包导入和主线解锁配置在 MOD 设置页管理。" size:12 color:PMColor(0xffffca80)]];[self.body addArrangedSubview:[self textButton:@"\u9009\u62e9 / \u5bfc\u5165\u97f3\u7b26\u76ae\u80a4" action:@selector(openResourcePack)]];[self.body addArrangedSubview:[self textButton:@"读取游戏状态（实际读取）" action:@selector(readGameSnapshot)]];[self.body addArrangedSubview:[self textButton:@"切换中文" action:@selector(setChinese)]];[self.body addArrangedSubview:[self textButton:@"切换 English" action:@selector(setEnglish)]];[self.body addArrangedSubview:[self textButton:@"只读探测 IL2CPP" action:@selector(probeRuntime)]];}
+ if(self.selectedTab==4){
+    [self.body addArrangedSubview:[self textButton:@"选择浮窗图标" action:@selector(chooseBubbleIcon)]];
+    [self.body addArrangedSubview:[self textButton:@"恢复默认浮窗图标" action:@selector(restoreDefaultBubbleIcon)]];
+ }
+ if(self.selectedTab==4){[self.body addArrangedSubview:[self textButton:@"\u81ea\u5b9a\u4e49\u5934\u50cf" action:@selector(openAvatar)]];[self addSetting:@"opacity" title:@"浮窗透明度 0–1（立即生效）" boolean:NO];[self addSetting:@"showShortcuts" title:@"选曲快捷按钮" boolean:YES];[self addSetting:@"shortcutAutoPlay" title:@"\u9009\u66f2\u5feb\u6377\uff1aAutoPlay" boolean:YES];[self addSetting:@"shortcutNoise" title:@"\u9009\u66f2\u5feb\u6377\uff1a\u566a\u57df" boolean:YES];[self addSetting:@"shortcutNoiseClear" title:@"选曲快捷：清除原谱噪域" boolean:YES];[self addSetting:@"shortcutUnified" title:@"\u9009\u66f2\u5feb\u6377\uff1a\u7edf\u4e00\u952e\u578b" boolean:YES];[self addSetting:@"shortcutChallenge" title:@"\u9009\u66f2\u5feb\u6377\uff1aAP / FC" boolean:YES];[self addSetting:@"shortcutHp" title:@"\u9009\u66f2\u5feb\u6377\uff1aHP" boolean:YES];[self addSetting:@"shortcutFullScreen" title:@"\u9009\u66f2\u5feb\u6377\uff1a\u5168\u5c4f\u5224\u5b9a" boolean:YES];[self addSetting:@"shortcutEarlyLate" title:@"选曲快捷：Early / Late" boolean:YES];[self addSetting:@"shortcutAccuracy" title:@"\u9009\u66f2\u5feb\u6377\uff1a\u5b9e\u65f6 ACC" boolean:YES];[self addSetting:@"dynamicLargeTextures" title:@"大型纹理（最长边 4096；更高内存占用）" boolean:YES];[self addSetting:@"skinEnabled" title:@"\u542f\u7528\u5f53\u524d\u76ae\u80a4 / \u8d44\u6e90\u5305" boolean:YES];[self addSetting:@"customDrawer" title:@"\u81ea\u5b9a\u4e49\u5feb\u6377\u62bd\u5c49\uff08\u5f85\u63a5\u5165\uff09" boolean:YES];[self addSetting:@"legacyEffects" title:@"\u65e7\u8c31\u4e13\u5c5e\u7279\u6548\uff08\u5f85\u63a5\u5165\uff09" boolean:YES];[self.body addArrangedSubview:[self label:@"RPE 视频与 Shader 扩展由谱面资源自动检测；资源包导入和主线解锁配置在 MOD 设置页管理。" size:12 color:PMColor(0xffffca80)]];[self.body addArrangedSubview:[self textButton:@"\u9009\u62e9 / \u5bfc\u5165\u97f3\u7b26\u76ae\u80a4" action:@selector(openResourcePack)]];[self.body addArrangedSubview:[self textButton:@"读取游戏状态（实际读取）" action:@selector(readGameSnapshot)]];[self.body addArrangedSubview:[self textButton:@"切换中文" action:@selector(setChinese)]];[self.body addArrangedSubview:[self textButton:@"切换 English" action:@selector(setEnglish)]];[self.body addArrangedSubview:[self textButton:@"只读探测 IL2CPP" action:@selector(probeRuntime)]];}
  if(self.selectedTab==4){[self.body addArrangedSubview:[self textButton:@"复制诊断日志" action:@selector(copyDiagnostics)]];[self.body addArrangedSubview:[self textButton:@"清空诊断日志" action:@selector(clearDiagnostics)]];}
  if(self.selectedTab==2){[self.body addArrangedSubview:[self textButton:@"检查玩法配置" action:@selector(validateGameplay)]];[self.body addArrangedSubview:[self textButton:@"预览下局配置（不应用）" action:@selector(previewGameplay)]];}
  if(self.selectedTab==4)[self.body addArrangedSubview:[self textButton:@"UI 自检" action:@selector(runSelfTest)]];

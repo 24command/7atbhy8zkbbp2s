@@ -1,3 +1,4 @@
+#include <atomic>
 #import "PMDifficultyMetadata.h"
 #include "../Core/PMDifficultyPages.hpp"
 #include "../Core/PMDifficultyArrowGeometry.hpp"
@@ -61,6 +62,7 @@ struct V2{float x,y;};struct V3{float x,y,z;};struct Rect{float x,y,w,h;};struct
 Runtime*runtime=nullptr;bool playing=false,lastCustom=false,appliedMainline=false;NSUInteger applied=0;NSString*levelID=nil,*pendingSong=nil;int pendingSlot=0;
 int hiddenChapterCards=0;uint32_t chapterSelectorRoot=0;
 NSDictionary*officialCache=nil;
+std::atomic<uint32_t> stockSongRoot{0};
 NSDictionary*baseline=nil;NSArray*originalChapters=nil;NSDictionary*currentChart=nil;NSString*resourceSubdir=@"";
 std::map<P,uint32_t>textures;std::map<std::string,uint32_t>assets;std::map<P,std::string>refs;std::map<std::string,int>users;
 struct DeferredSelectorAsset {uint32_t root;std::string identifier;bool music;};
@@ -130,7 +132,11 @@ NSDictionary*songFor(NSString*identifier,int slot){auto it=variants.find(identif
  if(!byID||revision!=current){NSMutableDictionary*index=[NSMutableDictionary new];for(NSDictionary*s in [PMContentStore.shared snapshot][@"songs"]){NSString*key=s[@"id"];if(key.length&&!index[key])index[key]=s;}byID=index;revision=current;}
  return identifier?byID[identifier]:nil;}
 NSString*groupFor(NSString*identifier){for(NSDictionary*s in [PMContentStore.shared snapshot][@"songs"])if([s[@"id"] isEqualToString:identifier])return [s[@"groupId"] length]?s[@"groupId"]:identifier;return identifier;}
-void capture(Runtime&r){if(baseline)return;P gi=r.mainGame();P song=r.get<P>(gi,"song"),chapters=r.get<P>(gi,"chapters");if(!song||!chapters)return;NSDictionary*capturedBase=encode(r,song);if(![capturedBase isKindOfClass:NSDictionary.class])return;NSMutableArray*a=[NSMutableArray new];for(uintptr_t i=0,n=r.array_length(chapters);i<n;++i){id c=encode(r,r.arrayAt(chapters,(int)i));if(![c isKindOfClass:NSDictionary.class])return;[a addObject:c];}if(!a.count)return;baseline=capturedBase;originalChapters=a;@synchronized(PMContentStore.shared){officialCache=@{@"songBase":baseline,@"chapters":originalChapters};}}
+void capture(Runtime&r){if(baseline)return;P gi=r.mainGame();P song=r.get<P>(gi,"song"),chapters=r.get<P>(gi,"chapters");if(!song||!chapters)return;NSDictionary*capturedBase=encode(r,song);if(![capturedBase isKindOfClass:NSDictionary.class])return;NSMutableArray*a=[NSMutableArray new];for(uintptr_t i=0,n=r.array_length(chapters);i<n;++i){id c=encode(r,r.arrayAt(chapters,(int)i));if(![c isKindOfClass:NSDictionary.class])return;[a addObject:c];}if(!a.count)return;
+ // Pin the untouched managed object before the first selector overlay. Cloud
+ // serialization can run off the main thread, so never swap the live catalog.
+ uint32_t stock=r.gchandle_new(song,false);if(!stock)throw std::runtime_error("Cannot retain original song catalog");
+ stockSongRoot.store(stock);baseline=capturedBase;originalChapters=a;@synchronized(PMContentStore.shared){officialCache=@{@"songBase":baseline,@"chapters":originalChapters};}}
 NSDictionary*nativeSong(NSString*group,NSDictionary*s,std::map<int,NSDictionary*>&members){NSMutableArray*difficulty=[NSMutableArray new],*charters=[NSMutableArray new],*mods=[NSMutableArray new],*images=[NSMutableArray new],*unlocks=[NSMutableArray new];for(int i=0;i<4;++i){NSDictionary*v=members.count(i)?members[i]:nil;[difficulty addObject:v?@(MAX(.1,PMDifficultyNumber(v[@"difficulty"]))):@0];[charters addObject:v[@"charter"] ?: @""];[mods addObject:@{@"levelMods":@[]}];[images addObject:@[]];[unlocks addObject:@{@"unlockType":@(-1),@"unlockInfo":@[]}];}return @{@"songsId":group,@"songsKey":group,@"songsName":s[@"title"] ?: group,@"songsTitle":s[@"title"] ?: group,@"composer":s[@"composer"] ?: @"",@"illustrator":s[@"illustrator"] ?: @"",@"difficulty":difficulty,@"charter":charters,@"levels":@[@"EZ",@"HD",@"IN",@"AT"],@"previewTime":s[@"preview"] ?: @0,@"previewEndTime":s[@"previewEnd"] ?: @15,@"unlockInfo":unlocks,@"judgeLineImages":images,@"levelMods":mods};}
 void applyImpl(Runtime&r){capture(r);if(!baseline||playing)return;NSDictionary*db=[PMContentStore.shared snapshot];decltype(variants)nextVariants;NSDictionary*selections=db[@"chartSelections"];
  extraDifficulties.clear();stockAT.clear();extraByID.clear();
@@ -521,6 +527,7 @@ void chapterReady(Runtime&r,P self){
 }
 void*loadSkinAudio(Runtime&r,NSString*path){return audio(r,path);}
 void attach(Runtime&r){runtime=&r;}
+P officialSaveCatalog(Runtime&r,P fallback){auto root=stockSongRoot.load();return root?r.gchandle_get_target(root):fallback;}
 bool sourceHoldGeometry(Runtime&r,P control){
  P note=r.get<P>(control,"noteInfor");auto found=extras.find(note);
  return found!=extras.end()&&found->second[@"pmRawSpeed"]!=nil;
@@ -1537,7 +1544,12 @@ void recoverSourceNotes(Runtime&r,P manager){
  for(auto&entry:sourceRecoveryIndexes){int lineIndex=entry.first;auto&index=entry.second;if(index.all.empty()||index.all.back()<firstIndex)continue;if(lineIndex<0||lineIndex>=count||lineIndex>=(int)sourceLines.count)continue;
   auto pose=poses.emplace(lineIndex,sourceFrameLine(r,r.at(lines,lineIndex),sourceLines[lineIndex],lineIndex,info,now)).first;const auto&line=pose->second;double low=0,high=0;
   bool indexed=index.simple&&line.incline==0&&recoveryUnitControl(line.yControl)&&recoveryUnitControl(line.posControl)&&recoveryUnitControl(line.sizeControl)&&phimod::recoveryTransformedFloorWindow(line.floor,line.pose.x,line.pose.y,line.pose.xx,line.pose.xy,line.pose.yx,line.pose.yy,index.maxAbsX,index.minAbsRaw,world,low,high);
-  if(indexed){index.floors.query(low,high,emit);index.due.query(now,now,emit);}else for(size_t i:index.all)emit(i);
+  if(indexed){index.floors.query(low,high,emit);index.due.query(now,now,emit);}
+  else if(index.all.front()<firstIndex){
+   // Per-line indices are ascending. Skip the expired prefix even after a seek.
+   auto live=std::lower_bound(index.all.begin(),index.all.end(),firstIndex);
+   sourceRecoveryWork.insert(sourceRecoveryWork.end(),live,index.all.end());
+  }else for(size_t i:index.all)emit(i);
  }
  std::sort(sourceRecoveryWork.begin(),sourceRecoveryWork.end());sourceRecoveryWork.erase(std::unique(sourceRecoveryWork.begin(),sourceRecoveryWork.end()),sourceRecoveryWork.end());
  for(size_t candidateIndex:sourceRecoveryWork){

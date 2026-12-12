@@ -1,6 +1,7 @@
 #include "PMChartOffsetRuntime.hpp"
 #include "PMChartOffsetClock.hpp"
 #import "PMDiagnostics.h"
+#import "PMContentStore.h"
 
 extern BOOL PMChartOffsetStore(NSString *, NSInteger);
 namespace pmchartoffset {
@@ -17,10 +18,13 @@ struct Binding {
 } active{};
 LevelProbe currentLevel=nullptr;
 NSString *launchKey;
-NSString *startKey(Runtime &r) {
+NSString *startKey(Runtime &r, NSString **installedID = nullptr) {
     P start = r.get<P>(r.mainGame(),"levelStartInfo");
     if (!start) return nil;
-    return PMChartOffsetKey(r.string(r.get<P>(start,"songsId")), r.string(r.get<P>(start,"chartAddressableKey")));
+    NSString *song = r.string(r.get<P>(start,"songsId")), *address = r.string(r.get<P>(start,"chartAddressableKey"));
+    NSString *key = PMChartOffsetKey(song, address);
+    if (installedID && key && [address hasPrefix:@"PM/"]) *installedID = song;
+    return key;
 }
 
 bool owns(P progress) {
@@ -51,18 +55,28 @@ void begin(Runtime &r, LevelProbe current) { clear(); currentLevel=current; laun
 void bind(Runtime &r, P level) {
     if (!level || !currentLevel || currentLevel()!=level) return;
     P chart = r.get<P>(level,"chart"), info = r.get<P>(level,"levelInformation"), pc = r.get<P>(level,"progressControl");
-    if (active.level == level && active.chart == chart && active.info == info && active.progress == pc) return;
-    active = {};
+    const bool sameClock = active.level == level && active.chart == chart && active.info == info;
+    if (sameClock && active.progress == pc) return;
+    if (!sameClock) active = {};
+    else active.progress = nullptr; // a replacement ProgressControl shares the already-corrected info
     if (!chart || !info || !pc || r.get<P>(pc,"levelInformation") != info) return;
-    NSString *key = startKey(r);
+    NSString *installedID = nil;
+    NSString *key = startKey(r, &installedID);
     // The stock iterator yields during asset loading. Do not consume a different
     // launch tuple published while this level was waiting for its chart.
     if (launchKey && ![launchKey isEqualToString:key]) return;
-    float base = r.get<float>(info,"offset");
-    if (!key || !std::isfinite(base)) return;
-    active = {&r, level, chart, pc, info, key, {base}};
+    if (!key) return;
+    if (!sameClock) {
+        float native = r.get<float>(info,"offset");
+        if (!std::isfinite(native)) return;
+        double managerMs = installedID ? [PMContentStore.shared managerOffsetMsForChart:installedID] : 0;
+        active = {&r, level, chart, pc, info, key, Clock::forChart(native,managerMs)};
+    } else {
+        if (![active.key isEqualToString:key]) return;
+        active.progress = pc;
+    }
     int ms = (int)PMChartOffsetMilliseconds(key);
-    if (ms) apply(ms, false); // stock Update will initialize its own _offset and _audioLength
+    apply(ms, false); // stock Update will initialize its own _offset and _audioLength
 }
 }
 NSString *PMChartOffsetActiveKey(void *progress) {

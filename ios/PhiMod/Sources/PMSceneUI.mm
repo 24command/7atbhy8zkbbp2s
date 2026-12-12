@@ -28,14 +28,19 @@ struct Bounds{float l=1e9f,r=-1e9f,b=1e9f,t=-1e9f;float width()const{return r-l;
 struct Item{uint32_t root=0;P tr=nullptr,button=nullptr,bg=nullptr,text=nullptr,sizer=nullptr,group=nullptr;V3 offset{};float fit=1;int display=-1;};
 Runtime *runtime=nullptr;uint32_t selectorRoot=0,settingRoot=0,tabRoot=0;
 P mirror=nullptr,mirrorText=nullptr,mirrorTransform=nullptr,mirrorButton=nullptr,mirrorGroup=nullptr,tabButton=nullptr,tabText=nullptr;
-constexpr int shortcutCount=8;
+constexpr int shortcutCount=9;
 std::array<Item,shortcutCount> items{};std::map<P,int> buttons;bool built=false,layoutReady=false,modEditorOpen=false,tabFailed=false;unsigned ticks=0;
 std::vector<std::pair<uint32_t,bool>> hidden,animations,mutes;
-static const char *labels[]={"AutoPlay","Noise","Unified","AP / FC","HP","Full Screen","Accuracy","Early / Late"};
-static NSString *keys[]={@"autoplay",@"noise",@"unified",@"challenge",@"hpEnabled",@"fullScreen",@"accuracy",@"earlyLateHints"};
-static NSString *shortcutKeys[]={@"shortcutAutoPlay",@"shortcutNoise",@"shortcutUnified",@"shortcutChallenge",@"shortcutHp",@"shortcutFullScreen",@"shortcutAccuracy",@"shortcutEarlyLate"};
+static const char *labels[]={"AutoPlay","Noise","Unified","AP / FC","HP","Full Screen","Accuracy","Early / Late","Noise Clear"};
+static NSString *keys[]={@"autoplay",@"noise",@"unified",@"challenge",@"hpEnabled",@"fullScreen",@"accuracy",@"earlyLateHints",@"clearOriginalNoise"};
+static NSString *shortcutKeys[]={@"shortcutAutoPlay",@"shortcutNoise",@"shortcutUnified",@"shortcutChallenge",@"shortcutHp",@"shortcutFullScreen",@"shortcutAccuracy",@"shortcutEarlyLate",@"shortcutNoiseClear"};
 static_assert(sizeof(labels)/sizeof(*labels)==shortcutCount && sizeof(keys)/sizeof(*keys)==shortcutCount && sizeof(shortcutKeys)/sizeof(*shortcutKeys)==shortcutCount);
 BOOL shortcutVisible(NSDictionary*s,int i){return i>=0&&i<shortcutCount&&[s[shortcutKeys[i]] boolValue];}
+// Older settings can contain both flags; gameplay gives Noise precedence.
+NSInteger shortcutValue(NSDictionary*s,NSString*key){
+ if([key isEqualToString:@"clearOriginalNoise"]&&[s[@"noise"] boolValue])return 0;
+ return [s[key] integerValue];
+}
 P target(Runtime&r,uint32_t root){return root?r.gchandle_get_target(root):nullptr;}
 P go(Runtime&r,P p){return r.call(p,"get_gameObject");}
 P transform(Runtime&r,P p){return r.call(p,"get_transform");}
@@ -75,7 +80,7 @@ void makeSelector(Runtime&r,P self){
   }
  }catch(...){
   clearSelector(r);
-  // Keep the failed owner rooted: do not clone/destroy seven objects on EVERY
+  // Keep the failed owner rooted: do not clone/destroy the shortcuts on EVERY
   // Update after a prefab mismatch. Retry only on a fresh scene/selector.
   selectorRoot=r.gchandle_new(self,false);
   throw;
@@ -218,7 +223,7 @@ void selectorFrame(Runtime&r,P self){runtime=&r;if(modEditorOpen)settingsLeave(r
   V3 pos{position.x+it.offset.x,position.y+it.offset.y,position.z},size{scale.x*it.fit,scale.y*it.fit,scale.z};setV3(r,it.tr,"set_localPosition",pos);setV3(r,it.tr,"set_localScale",size);
   if(i==2){static const char*types[]={"Unified","Tap","Drag","Hold","Flick"};int type=[s[@"unified"] intValue];r.text(it.text,types[std::clamp(type,0,4)]);}
   if(i==3){static const char*types[]={"AP / FC","AP","FC"};int type=[s[@"challenge"] intValue];r.text(it.text,types[std::clamp(type,0,2)]);}
-  bool on=[s[keys[i]] doubleValue]!=0;Color bg=on?Color{1,1,1,fill.a}:Color{0,0,0,fill.a};Color text=on?Color{0,0,0,fg.a}:Color{1,1,1,fg.a};if(!supported){bg.a*=.35f;text.a*=.4f;}color(r,it.bg,bg);color(r,it.text,text);
+  bool on=shortcutValue(s,keys[i])!=0;Color bg=on?Color{1,1,1,fill.a}:Color{0,0,0,fill.a};Color text=on?Color{0,0,0,fg.a}:Color{1,1,1,fg.a};if(!supported){bg.a*=.35f;text.a*=.4f;}color(r,it.bg,bg);color(r,it.text,text);
   if(i==3){int mode=[s[@"challenge"] intValue];if(it.display!=mode){r.text(it.text,mode==1?"AP":mode==2?"FC":"AP / FC");it.display=mode;}}
  }
 }
@@ -308,7 +313,15 @@ void settingsFrame(Runtime&r,P self){runtime=&r;
  if(nativeAdvanced){projectTab(r);[editor layoutEditor];}
 }
 bool ownsButton(P button){return button&&(challengeSelection::owns(button)||buttons.count(button)||button==tabButton||nativeActions.count(button));}
-bool press(Runtime&r,P button){if(challengeSelection::owns(button)){challengeSelection::press(r,button);return true;}if(pressNativeSetting(r,button))return true;auto found=buttons.find(button);if(found!=buttons.end()){int i=found->second;P owner=target(r,selectorRoot);if(!r.alive(owner)||r.get<bool>(owner,"exit")||r.get<bool>(owner,"isMoving"))return true;NSString*key=keys[i];NSInteger old=[[[PMSettings shared] value:key] integerValue];NSNumber*value=i==2?@((old+1)%5):i==3?@((old+1)%3):@(!old);NSString*error=nil;[[PMSettings shared] setValue:value forKey:key error:&error];return true;}
+bool press(Runtime&r,P button){if(challengeSelection::owns(button)){challengeSelection::press(r,button);return true;}if(pressNativeSetting(r,button))return true;auto found=buttons.find(button);if(found!=buttons.end()){int i=found->second;P owner=target(r,selectorRoot);if(!r.alive(owner)||r.get<bool>(owner,"exit")||r.get<bool>(owner,"isMoving"))return true;
+  PMSettings*settings=[PMSettings shared];NSMutableDictionary*next=[[settings snapshot] mutableCopy];
+  NSString*key=keys[i];NSInteger old=shortcutValue(next,key);
+  next[key]=i==2?@((old+1)%5):i==3?@((old+1)%3):@(!old);
+  // Apply both flags in one settings transaction, never as two notifications.
+  if([key isEqualToString:@"noise"])next[@"clearOriginalNoise"]=@NO;
+  else if([key isEqualToString:@"clearOriginalNoise"])next[@"noise"]=@NO;
+  NSString*error=nil;if(![settings replaceConfiguration:next error:&error])PMDiagnosticsWrite(error.UTF8String);
+  return true;}
  if(button!=tabButton)return false;P self=target(r,settingRoot);if(!r.alive(self))return true;if(modEditorOpen)return true;
  PMDiagnosticsWrite("MOD tab click received; creating native fourth page");
  modEditorOpen=true;

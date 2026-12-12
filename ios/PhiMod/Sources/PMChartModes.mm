@@ -55,6 +55,8 @@ void tint(Runtime&r,P render){
 }
 }
 void prepare(Runtime&r,P level,const phimod::Options&o){clear(r);options=o;levelRoot=r.gchandle_new(level,false);}
+// Read the same level snapshot used for native block replacement and removal.
+bool useShippedNoise(){return !options.noise && !options.clearNoise;}
 void clear(Runtime&r){
  try{restoreMaterial(r);}catch(const std::exception&e){NSLog(@"[PhiMod] Noise material cleanup: %s",e.what());}
  try{

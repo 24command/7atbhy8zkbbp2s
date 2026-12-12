@@ -702,5 +702,29 @@
     "args": "Scene scene",
     "bytes": "f657bda9",
     "instruction": "stp x22, x21, [sp, #-0x30]!"
+  },
+  {
+    "id": "getRecord",
+    "name": "GameInformation.GetSongRecord",
+    "rva": 21652768,
+    "args": "string songsId, string songsLevel",
+    "bytes": "f85fbca9",
+    "instruction": "stp x24, x23, [sp, #-0x40]!"
+  },
+  {
+    "id": "saveSongs",
+    "name": "SongBase.get_AllSongsBypassLimited",
+    "rva": 21636688,
+    "args": "",
+    "bytes": "ff4302d1",
+    "instruction": "sub sp, sp, #0x90"
+  },
+  {
+    "id": "summarySongs",
+    "name": "SongBase.get_AllSongsBypassLimitedAndOthers",
+    "rva": 21637484,
+    "args": "",
+    "bytes": "ff8302d1",
+    "instruction": "sub sp, sp, #0xa0"
   }
 ]
