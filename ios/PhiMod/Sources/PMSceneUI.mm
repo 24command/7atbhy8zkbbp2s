@@ -202,22 +202,35 @@ void settingsLeave(Runtime&r,const char*reason){if(nativeTabSwitch)return;tabTap
 #include "PMSongSearchBridge.inc"
 void closeSongSearch(){
     using namespace songsearch;
-    if(!panel)return;
+    if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(), ^{closeSongSearch();});return;}
+    PMSongSearchPanel *old=panel;
+    if(!old)return;
+    panel=nil;
     request=nil;completion=nil;opening=click=false;tick=0;
-    [panel endEditing:YES];[panel removeFromSuperview];panel=nil;
+    old.clickSound=nil;old.willOpen=nil;old.selectSong=nil;
+    [old endEditing:YES];[old removeFromSuperview];
 }
 void searchFrame(Runtime&r,P owner){
     using namespace songsearch;
     if(!NSThread.isMainThread || target(r,selectorRoot)!=owner || pmnativecoordinator::transitioning() ||
-       pmnativecoordinator::transitionCoverActive() || PMUnlockMediaBusy() || r.get<bool>(owner,"exit") || r.get<bool>(owner,"disableSongSelector")){
+       pmnativecoordinator::transitionCoverActive() || PMUnlockMediaBusy() ||
+       r.get<bool>(owner,"onStart") || r.get<float>(owner,"leaveTime")>0 || r.get<bool>(owner,"exit") || r.get<bool>(owner,"disableSongSelector")){
         closeSongSearch();return;
     }
     if(!panel||++tick%6==0||opening||request){
+        // UIKit is above the Unity canvas. Wait until the stock transition has cleared.
+        P mask=r.get<P>(r.mainGame(),"sceneSwitchMask");
+        if(r.alive(mask) && r.unbox<bool>(r.call(mask,"get_isActiveAndEnabled"))){
+            P renderer=r.call(mask,"get_canvasRenderer");
+            float opacity=r.unbox<Color>(r.call(mask,"get_color")).a *
+                r.unbox<float>(r.call(renderer,"GetAlpha")) * r.unbox<float>(r.call(renderer,"GetInheritedAlpha"));
+            if(opacity>.001f){closeSongSearch();return;}
+        }
         P bar=r.get<P>(owner,"topBar"),label=r.get<P>(owner,"sortTypeText");
         if(!r.alive(bar)||!r.alive(label)||!r.unbox<bool>(r.call(go(r,bar),"get_activeInHierarchy"))){closeSongSearch();return;}
         CGFloat alpha=r.unbox<float>(r.call(r.call(label,"get_canvasRenderer"),"GetInheritedAlpha"));
         UIWindow *w=panel.window?:window();
-        if(!w||alpha<=.01){closeSongSearch();return;}
+        if(!w||alpha<=.01||(!panel&&alpha<.99)){closeSongSearch();return;}
         if(!panel||tick%30==0||!CGRectEqualToRect(lastBounds,w.bounds)||alpha<.99){
             CGRect anchor=project(r,bar,label,w);
             if(CGRectIsEmpty(anchor)||!CGRectIntersectsRect(anchor,w.bounds)){closeSongSearch();return;}

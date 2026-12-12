@@ -266,7 +266,12 @@ static void PMPanelAnimate(NSTimeInterval duration, void (^changes)(void), void 
     [super didMoveToWindow];
     if (!self.window) {
         _keyboardScreenFrame = CGRectZero;
-        [UIView performWithoutAnimation:^{ [self collapsePanel]; }];
+        ++_revision;
+        _expanded = _searching = _bodyShown = NO;
+        _table.delegate = nil;
+        _table.dataSource = nil;
+        _input.delegate = nil;
+        [NSNotificationCenter.defaultCenter removeObserver:self];
     }
 }
 
@@ -322,8 +327,8 @@ static void PMPanelAnimate(NSTimeInterval duration, void (^changes)(void), void 
 - (void)setSongs:(NSArray<NSDictionary *> *)songs {
     if (_songs == songs) return;
     _songs = [songs copy] ?: @[];
-    // Index access and invalidation share a serial queue, including catalogue changes.
-    dispatch_async(_worker, ^{ self->_index = nil; });
+    // Publish an index on the main queue only for the current revision.
+    _index = nil;
     if (_expanded && !_selecting) [self query];
 }
 
@@ -366,17 +371,20 @@ static NSString *const PMRecentKey = @"PhiMod.SongSearch.recent";
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, query.length ? 100*NSEC_PER_MSEC : 0), dispatch_get_main_queue(), ^{
         if (revision != self->_revision) return;
         NSArray *songs = self->_songs;
+        PMSongSearchIndex *cached = self->_index;
         dispatch_async(self->_worker, ^{
             NSUInteger total = 0;
             NSArray *rows;
+            PMSongSearchIndex *index = cached;
             if (!query.length) {
                 rows = [self recentSongsIn:songs];
             } else {
-                if (!self->_index) self->_index = [[PMSongSearchIndex alloc] initWithSongs:songs];
-                rows = [self->_index search:query total:&total];
+                if (!index) index = [[PMSongSearchIndex alloc] initWithSongs:songs];
+                rows = [index search:query total:&total];
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (revision != self->_revision) return;
+                self->_index = index;
                 void (^apply)(BOOL) = ^(BOOL finished) {
                     if (revision != self->_revision) return;
                     [self displayRows:rows total:total recent:!query.length];
@@ -417,6 +425,12 @@ static NSString *const PMRecentKey = @"PhiMod.SongSearch.recent";
     [self showBody:!recent || rows.count > 0];
     _table.alpha = _empty.alpha = 0;
     PMPanelAnimate(.15, ^{ self->_summary.alpha = self->_table.alpha = self->_empty.alpha = 1; }, nil);
+}
+
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    // Keep the rows aligned to the fixed sloped sheet without observing the table.
+    if (scrollView == _table)
+        for (UITableViewCell *cell in _table.visibleCells) [cell setNeedsLayout];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {

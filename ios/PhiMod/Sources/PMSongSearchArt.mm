@@ -40,11 +40,9 @@ static void PMGlass(CGContextRef c, CGFloat x, CGFloat y, CGFloat unit, BOOL til
     CGContextStrokePath(c);
 }
 
-static char PMOffsetContext;
 
 @implementation PMSongSearchArt {
     CAShapeLayer *_ownMask;
-    __weak UITableView *_results;
 }
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
@@ -79,31 +77,6 @@ static char PMOffsetContext;
     [self setNeedsDisplay];
 }
 
-// The sloped edges stay fixed while the table scrolls underneath them.
-- (void)didAddSubview:(UIView *)view {
-    [super didAddSubview:view];
-    if ([_kind isEqualToString:@"ResultSheet"] && [view isKindOfClass:UITableView.class] && !_results) {
-        _results = (UITableView *)view;
-        [_results addObserver:self forKeyPath:@"contentOffset" options:0 context:&PMOffsetContext];
-    }
-}
-- (void)willRemoveSubview:(UIView *)view {
-    if (view == _results) {
-        [_results removeObserver:self forKeyPath:@"contentOffset" context:&PMOffsetContext];
-        _results = nil;
-    }
-    [super willRemoveSubview:view];
-}
-- (void)dealloc {
-    [_results removeObserver:self forKeyPath:@"contentOffset" context:&PMOffsetContext];
-}
-- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
-    if (context == &PMOffsetContext) {
-        for (UITableViewCell *cell in _results.visibleCells) [cell setNeedsLayout];
-    } else {
-        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
-    }
-}
 - (void)layoutSubviews {
     [super layoutSubviews];
     if (self.layer.mask && self.layer.mask != _ownMask) return;
