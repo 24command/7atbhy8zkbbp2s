@@ -12,6 +12,7 @@ void songInfo(pmbridge::Runtime&,void* song,int slot,void* value);
 void itemInfo(pmbridge::Runtime&,void* item,int slot,void* value);
 void chapterReady(pmbridge::Runtime&,void* selector);
 bool courseMemberOpen(pmbridge::Runtime&,NSString *group,NSDictionary *exactChart,bool persist=true);
+bool searchInfoAllowed(pmbridge::Runtime&,void *song,NSString *group,int slot);
 bool selectorAccess(pmbridge::Runtime&,void*selector);
 bool blockChallengeButton(pmbridge::Runtime&,void*button);
 bool ownsRequirementButton(void*button);

@@ -528,6 +528,12 @@ void songLockUI(Runtime&r,P selector,double now){
 }
 uint64_t listLockEpoch=0,listLockSceneEpoch=0;
 void difficultyChanged(Runtime&r){++listLockEpoch;resetLockUI(r);}
+bool searchInfoAllowed(Runtime&r,void*song,NSString *group,int slot){
+ if(slot<0||slot>3)return false;
+ NSDictionary *chart=pmcontent::difficultyForSong(r,song,slot)?:songEntity(group,slot);
+ if(![chart[@"hidden"] boolValue] && ![chart[@"secret"] boolValue])return true;
+ return opened(r,chart[@"id"],false);
+}
 bool selectorAccess(Runtime&r,void*raw){
  P selector=raw;if(!selector||r.get<bool>(selector,"exit"))return true;
  restoreChallengeButtons(r);

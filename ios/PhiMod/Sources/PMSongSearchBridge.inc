@@ -7,17 +7,20 @@ static NSDictionary *request;
 static void (^completion)(BOOL);
 static bool opening,click;
 
-static bool listed(Runtime&r,P row){
-    return row && r.get<bool>(row,"visible") && !r.unbox<bool>(r.call(row,"get_InfoHidden"));
+// SongSelectorItem.visible tracks the scroll viewport. Android's search
+// checks InfoHidden instead. Keep authored hidden charts private as well.
+static bool listed(Runtime&r,P row,P info,NSString *key,int slot){
+    return key.length && !r.unbox<bool>(r.call(row,"get_InfoHidden")) &&
+           pmunlock::searchInfoAllowed(r,info,key,slot);
 }
 static NSArray *catalog(Runtime&r,P selector){
-    P list=r.call(selector,"get_SongItems");int count=r.count(list);
+    P list=r.call(selector,"get_SongItems");int count=r.count(list),slot=r.get<int>(selector,"nowLevel");
     NSMutableArray *songs=[NSMutableArray arrayWithCapacity:std::max(0,count)];
     NSArray *labels=@[@"EZ",@"HD",@"IN",@"AT"];
     for(int i=0;i<count;++i) @autoreleasepool {
-        P row=r.at(list,i);if(!listed(r,row))continue;
+        P row=r.at(list,i);if(!row)continue;
         P info=r.get<P>(row,"songInfo");if(!info)continue;
-        NSString *key=r.string(r.get<P>(info,"songsId"));if(!key.length)continue;
+        NSString *key=r.string(r.get<P>(info,"songsId"));if(!listed(r,row,info,key,slot))continue;
         NSString *name=r.string(r.get<P>(info,"songsName"));
         P values=r.get<P>(info,"difficulty");
         int slots=values?std::min({4,(int)r.array_length(values),r.unbox<int>(r.call(row,"get_PlayableLevelCount"))}):0;
@@ -34,11 +37,11 @@ static NSArray *catalog(Runtime&r,P selector){
 }
 static bool jump(Runtime&r,P owner,NSDictionary *song){
     if(r.get<bool>(owner,"fingerOnSongList")||r.unbox<bool>(r.call(owner,"get_ChallengeSelectionLocked")))return false;
-    P list=r.call(owner,"get_SongItems");int n=r.count(list),index=[song[@"row"] intValue];
+    P list=r.call(owner,"get_SongItems");int slot=r.get<int>(owner,"nowLevel"),n=r.count(list),index=[song[@"row"] intValue];
     auto matches=[&](int i){
         if(i<0||i>=n)return false;
         P row=r.at(list,i),info=row?r.get<P>(row,"songInfo"):nullptr;
-        return info && [r.string(r.get<P>(info,"songsId")) isEqual:song[@"id"]] && listed(r,row);
+        return info && [r.string(r.get<P>(info,"songsId")) isEqual:song[@"id"]] && listed(r,row,info,song[@"id"],slot);
     };
     if(!matches(index)){
         for(index=0;index<n&&!matches(index);++index){}

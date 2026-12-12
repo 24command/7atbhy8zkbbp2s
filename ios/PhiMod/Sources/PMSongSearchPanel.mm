@@ -325,7 +325,7 @@ static void PMPanelAnimate(NSTimeInterval duration, void (^changes)(void), void 
 }
 
 - (void)setSongs:(NSArray<NSDictionary *> *)songs {
-    if (_songs == songs) return;
+    if (_songs == songs || [_songs isEqualToArray:songs]) return;
     _songs = [songs copy] ?: @[];
     // Publish an index on the main queue only for the current revision.
     _index = nil;
