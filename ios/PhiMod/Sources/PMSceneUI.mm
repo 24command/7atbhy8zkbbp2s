@@ -203,7 +203,7 @@ void settingsLeave(Runtime&r,const char*reason){if(nativeTabSwitch)return;tabTap
 void selectorOff(Runtime&r){closeSongSearch();challengeSelection::clear(r);clearSelector(r);}
 void selectorFrame(Runtime&r,P self){runtime=&r;if(modEditorOpen)settingsLeave(r,"selector-active");if(settingRoot){clearTabBackdrop(r);dispose(r,tabRoot,true);dispose(r,settingRoot,false);tabButton=tabText=nullptr;}
  challengeSelection::frame(r,self);
- if(target(r,selectorRoot)!=self)makeSelector(r,self);if(!built)return;
+ if(target(r,selectorRoot)!=self){closeSongSearch();makeSelector(r,self);}if(!built)return;
  NSDictionary*s=[[PMSettings shared] snapshot];bool visible=[s[@"showShortcuts"] boolValue]&&r.unbox<bool>(r.call(go(r,mirrorTransform),"get_activeInHierarchy"))&&!r.get<bool>(self,"exit");
  V3 position=r.unbox<V3>(r.call(mirrorTransform,"get_localPosition")),scale=r.unbox<V3>(r.call(mirrorTransform,"get_localScale"));
  // Rebuild only while visible; follow the original transform every frame so

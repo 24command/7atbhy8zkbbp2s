@@ -2,6 +2,7 @@
 #import "PMSongSearchArt.h"
 #import "PMSongSearchIndex.h"
 #import <QuartzCore/QuartzCore.h>
+#import <math.h>
 
 static void PMPanelAnimate(NSTimeInterval duration, void (^changes)(void), void (^done)(BOOL)) {
     if (UIAccessibilityIsReduceMotionEnabled()) duration = 0;
@@ -181,11 +182,16 @@ static void PMPanelAnimate(NSTimeInterval duration, void (^changes)(void), void 
            p.x <= size.width - p.y*_slant;
 }
 
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    if (![super pointInside:point withEvent:event]) return NO;
+    return _expanded || _closing || (_tile.enabled && [self containsPoint:point inSheet:_tile]);
+}
+
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *hit = [super hitTest:point withEvent:event];
     if (!hit) return nil;
     if (_closing) return self;
-    if (!_expanded) return _tile.enabled && [self containsPoint:point inSheet:_tile] ? _tile : nil;
+    if (!_expanded) return _tile;
     if ([self containsPoint:point inSheet:_header] ||
         (_bodyShown && [self containsPoint:point inSheet:_body])) return hit;
     return self;
@@ -237,6 +243,7 @@ static void PMPanelAnimate(NSTimeInterval duration, void (^changes)(void), void 
     ++_revision;
     _expanded = _searching = _bodyShown = NO;
     _closing = YES;
+    _keyboardScreenFrame = CGRectZero;
     [_input resignFirstResponder];
     [self updateControls];
     PMPanelAnimate(.19, ^{
@@ -264,7 +271,7 @@ static void PMPanelAnimate(NSTimeInterval duration, void (^changes)(void), void 
 }
 
 - (void)keyboardChanged:(NSNotification *)note {
-    if (!self.window || (!_expanded && !_closing)) return;
+    if (!self.window || !_expanded) return;
     NSDictionary *info = note.userInfo;
     _keyboardScreenFrame = [note.name isEqualToString:UIKeyboardWillHideNotification] ? CGRectZero :
         [info[UIKeyboardFrameEndUserInfoKey] CGRectValue];
@@ -281,6 +288,13 @@ static void PMPanelAnimate(NSTimeInterval duration, void (^changes)(void), void 
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
     [textField resignFirstResponder];
     return NO;
+}
+
+- (BOOL)accessibilityPerformEscape {
+    if (!_expanded) return NO;
+    if (_input.isFirstResponder) [_input resignFirstResponder];
+    else [self collapsePanel];
+    return YES;
 }
 
 - (void)clearQuery {

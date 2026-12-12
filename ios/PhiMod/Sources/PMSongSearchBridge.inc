@@ -26,8 +26,9 @@ static NSArray *catalog(Runtime&r,P selector){
             float f=r.unbox<float>(r.arrayAt(values,d));
             if(f>0 && f<1000)[levels addObject:[NSString stringWithFormat:@"%@ %d",labels[d],int(f)]];
         }
+        BOOL locked=!r.unbox<bool>(r.call(row,"get_Unlocked"));
         [songs addObject:@{@"id":key,@"title":name.length?name:key,@"artist":r.string(r.get<P>(info,"composer")),
-            @"difficulty":[levels componentsJoinedByString:@"  "],@"locked":@(!r.unbox<bool>(r.call(row,"get_Unlocked"))),@"row":@(i)}];
+            @"difficulty":locked?@"未解锁":[levels componentsJoinedByString:@"  "],@"locked":@(locked),@"row":@(i)}];
     }
     return songs;
 }
