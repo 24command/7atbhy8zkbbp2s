@@ -189,6 +189,7 @@ using VoidFn=void(*)(P,P);
 namespace h {enum {normalStart};}
 template<class T>T orig(int){return &nativeStart;}
 void diagf(const char*,const char*){}
+void rememberSelector(Runtime&,P selected){assert(selected);}
 void reset(){
  navigation={};navigation.presentedOS("kld");
  runtime={};selector=&owner;mode=Mode::list;bridge.cover=false;cutTicket=0;
