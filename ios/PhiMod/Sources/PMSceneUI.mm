@@ -34,9 +34,9 @@ P mirror=nullptr,mirrorText=nullptr,mirrorTransform=nullptr,mirrorButton=nullptr
 constexpr int shortcutCount=9;
 std::array<Item,shortcutCount> items{};std::map<P,int> buttons;bool built=false,layoutReady=false,modEditorOpen=false,tabFailed=false;unsigned ticks=0;
 std::vector<std::pair<uint32_t,bool>> hidden,animations,mutes;
-static const char *labels[]={"AutoPlay","Noise","Unified","AP / FC","HP","Full Screen","Accuracy","Early / Late","Noise Clear"};
-static NSString *keys[]={@"autoplay",@"noise",@"unified",@"challenge",@"hpEnabled",@"fullScreen",@"accuracy",@"earlyLateHints",@"clearOriginalNoise"};
-static NSString *shortcutKeys[]={@"shortcutAutoPlay",@"shortcutNoise",@"shortcutUnified",@"shortcutChallenge",@"shortcutHp",@"shortcutFullScreen",@"shortcutAccuracy",@"shortcutEarlyLate",@"shortcutNoiseClear"};
+static const char *labels[]={"AutoPlay","Noise","Noise Clear","Unified","AP / FC","HP","Full Screen","Accuracy","Early / Late"};
+static NSString *keys[]={@"autoplay",@"noise",@"clearOriginalNoise",@"unified",@"challenge",@"hpEnabled",@"fullScreen",@"accuracy",@"earlyLateHints"};
+static NSString *shortcutKeys[]={@"shortcutAutoPlay",@"shortcutNoise",@"shortcutNoiseClear",@"shortcutUnified",@"shortcutChallenge",@"shortcutHp",@"shortcutFullScreen",@"shortcutAccuracy",@"shortcutEarlyLate"};
 static_assert(sizeof(labels)/sizeof(*labels)==shortcutCount && sizeof(keys)/sizeof(*keys)==shortcutCount && sizeof(shortcutKeys)/sizeof(*shortcutKeys)==shortcutCount);
 BOOL shortcutVisible(NSDictionary*s,int i){return i>=0&&i<shortcutCount&&[s[shortcutKeys[i]] boolValue];}
 // Older settings can contain both flags; gameplay gives Noise precedence.
@@ -165,7 +165,7 @@ void projectTab(Runtime&r){P tab=target(r,tabRoot);if(!r.alive(tab))return;P txt
   [self addCards:@[[self modeCard:@"AutoPlay" detail:@"自动演示 · 不保存成绩" key:@"autoplay" page:4],[self modeCard:@"噪域" detail:@"噪域范围与 Hold 容错" key:@"noise" page:3],[self modeCard:@"去噪域" detail:@"清除原谱噪域 · 不保存成绩" key:@"clearOriginalNoise" page:0],[self modeCard:@"HP 生存" detail:@"生命规则与原生 HP 特效" key:@"hpEnabled" page:1],[self modeCard:@"全屏判定" detail:@"保留时间 / 键型判定 · 不保存成绩" key:@"fullScreen" page:0],[self modeCard:@"实时 ACC" detail:@"在当前分数下方显示即时准确率，不改变计分" key:@"accuracy" page:0],[self modeCard:@"去连击分" detail:@"按全谱 note 数计算 Perfect/Good 成绩 · 不保存记录" key:@"noCombo" page:0],[self modeCard:@"区间练习" detail:@"起止、循环、倒数与暂停预览" key:@"practiceMode" page:2],[self modeCard:@"音符流速 / 播放倍速" detail:@"0–5× · 区间练习内可调整" key:@"noteFlowEnabled" page:2]]];
   [self addChoice:@"unified" title:@"统一键型"];[self addChoice:@"challenge" title:@"自动重开挑战"];
  }else{
-  [self.body addArrangedSubview:[self button:@"\u81ea\u5b9a\u4e49\u5934\u50cf" action:@selector(avatarSettings)]];[self addToggle:@"mainlineUnlock" title:@"主线全解锁（官方原始条件不修改成绩）"];[self.body addArrangedSubview:[self label:@"仅解除 MainStory 章节、歌曲和难度的原版锁定；不会伪造成绩、RKS 或云存档。RPE video and global Metal shaders load automatically. Chart-only / targetRange shaders are not supported yet." size:12]];[self addToggle:@"showShortcuts" title:@"选曲页快捷模式按钮"];[self addNumber:@"opacity" title:@"浮窗透明度 0–1"];[self.body addArrangedSubview:[self button:@"复制诊断日志" action:@selector(copyDiagnostics)]];
+  [self.body addArrangedSubview:[self button:@"\u81ea\u5b9a\u4e49\u5934\u50cf" action:@selector(avatarSettings)]];[self addToggle:@"mainlineUnlock" title:@"主线全解锁（官方原始条件不修改成绩）"];[self.body addArrangedSubview:[self label:@"仅解除 MainStory 章节、歌曲和难度的原版锁定；不会伪造成绩、RKS 或云存档。RPE video and global Metal shaders load automatically. Chart-only / targetRange shaders are not supported yet." size:12]];[self addToggle:@"showPauseOffset" title:@"暂停页显示谱面偏移调整（隐藏后仍应用已保存偏移）"];[self addToggle:@"showShortcuts" title:@"选曲页快捷模式按钮"];[self addToggle:@"shortcutNoiseClear" title:@"选曲快捷：Noise Clear"];[self addNumber:@"opacity" title:@"浮窗透明度 0–1"];[self.body addArrangedSubview:[self button:@"复制诊断日志" action:@selector(copyDiagnostics)]];
  }
  [self layoutEditor];
 }
@@ -244,7 +244,13 @@ void searchFrame(Runtime&r,P owner){
                 };
                 [w addSubview:panel];
             }
-            lastBounds=w.bounds;panel.toolbarAnchor=anchor;
+            CGRect exclusion=CGRectZero;
+            try{
+                P toggle=r.get<P>(owner,"toggleSimulateButton");
+                if(r.alive(toggle)&&r.unbox<bool>(r.call(toggle,"get_activeInHierarchy")))
+                    exclusion=project(r,transform(r,toggle),label,w);
+            }catch(const std::exception &){exclusion=panel.switchBounds;}
+            lastBounds=w.bounds;panel.toolbarAnchor=anchor;panel.switchBounds=exclusion;
         }
         panel.alpha=alpha;
     }
@@ -282,10 +288,10 @@ void selectorFrame(Runtime&r,P self){runtime=&r;if(modEditorOpen)settingsLeave(r
    bool raycasts=mirrorGroup?r.unbox<bool>(r.call(mirrorGroup,"get_blocksRaycasts")):true;
    r.call(it.group,"set_interactable",{"System.Boolean"},{&interact});r.call(it.group,"set_blocksRaycasts",{"System.Boolean"},{&raycasts});}
   V3 pos{position.x+it.offset.x,position.y+it.offset.y,position.z},size{scale.x*it.fit,scale.y*it.fit,scale.z};setV3(r,it.tr,"set_localPosition",pos);setV3(r,it.tr,"set_localScale",size);
-  if(i==2){static const char*types[]={"Unified","Tap","Drag","Hold","Flick"};int type=[s[@"unified"] intValue];r.text(it.text,types[std::clamp(type,0,4)]);}
-  if(i==3){static const char*types[]={"AP / FC","AP","FC"};int type=[s[@"challenge"] intValue];r.text(it.text,types[std::clamp(type,0,2)]);}
+  if([keys[i] isEqualToString:@"unified"]){static const char*types[]={"Unified","Tap","Drag","Hold","Flick"};int type=[s[@"unified"] intValue];r.text(it.text,types[std::clamp(type,0,4)]);}
+  if([keys[i] isEqualToString:@"challenge"]){static const char*types[]={"AP / FC","AP","FC"};int type=[s[@"challenge"] intValue];r.text(it.text,types[std::clamp(type,0,2)]);}
   bool on=shortcutValue(s,keys[i])!=0;Color bg=on?Color{1,1,1,fill.a}:Color{0,0,0,fill.a};Color text=on?Color{0,0,0,fg.a}:Color{1,1,1,fg.a};if(!supported){bg.a*=.35f;text.a*=.4f;}color(r,it.bg,bg);color(r,it.text,text);
-  if(i==3){int mode=[s[@"challenge"] intValue];if(it.display!=mode){r.text(it.text,mode==1?"AP":mode==2?"FC":"AP / FC");it.display=mode;}}
+  if([keys[i] isEqualToString:@"challenge"]){int mode=[s[@"challenge"] intValue];if(it.display!=mode){r.text(it.text,mode==1?"AP":mode==2?"FC":"AP / FC");it.display=mode;}}
  }
 }
 // Keep hit testing separate from the cloned tab Animator's graphic tracks.
@@ -377,7 +383,7 @@ bool ownsButton(P button){return button&&(challengeSelection::owns(button)||butt
 bool press(Runtime&r,P button){if(challengeSelection::owns(button)){challengeSelection::press(r,button);return true;}if(pressNativeSetting(r,button))return true;auto found=buttons.find(button);if(found!=buttons.end()){int i=found->second;P owner=target(r,selectorRoot);if(!r.alive(owner)||r.get<bool>(owner,"exit")||r.get<bool>(owner,"isMoving"))return true;
   PMSettings*settings=[PMSettings shared];NSMutableDictionary*next=[[settings snapshot] mutableCopy];
   NSString*key=keys[i];NSInteger old=shortcutValue(next,key);
-  next[key]=i==2?@((old+1)%5):i==3?@((old+1)%3):@(!old);
+  next[key]=[key isEqualToString:@"unified"]?@((old+1)%5):[key isEqualToString:@"challenge"]?@((old+1)%3):@(!old);
   // Apply both flags in one settings transaction, never as two notifications.
   if([key isEqualToString:@"noise"])next[@"clearOriginalNoise"]=@NO;
   else if([key isEqualToString:@"clearOriginalNoise"])next[@"noise"]=@NO;

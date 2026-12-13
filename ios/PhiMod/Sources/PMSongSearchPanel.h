@@ -3,6 +3,7 @@
 @interface PMSongSearchPanel : UIView
 // Projected topBar ending at the rightmost stock button, in panel-local points.
 @property(nonatomic) CGRect toolbarAnchor;
+@property(nonatomic) CGRect switchBounds;
 @property(nonatomic) CGFloat slant;
 @property(nonatomic, copy) NSArray<NSDictionary *> *songs;
 @property(nonatomic, copy) void (^selectSong)(NSDictionary *song, void (^completion)(BOOL success));

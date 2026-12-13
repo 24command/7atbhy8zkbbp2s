@@ -220,12 +220,12 @@ void difficultyGameplayLabel(Runtime&r,void*progress){
  if(!levelID.length)return;NSDictionary*chart=nil;for(NSDictionary*s in [PMContentStore.shared snapshot][@"songs"])if([s[@"id"]isEqualToString:levelID]){chart=s;break;}if(!chart)return;
  // Only replace Text content once after native Start. RPE owns subsequent geometry/colors.
  P level=target(r,hudLevel);if(!r.alive(level))return;P ui=r.get<P>(level,"levelUICont"),go=r.get<P>(ui,"songsLevel"),texts=r.children(go,r.type("UnityEngine.UI","Text"));
- NSString*caption=[NSString stringWithFormat:@"%@ Lv.%@",PMDifficultyName(chart[@"level"]),PMDifficultyText(chart)];if(texts&&r.array_length(texts)){r.call(r.arrayAt(texts,0),"set_text",{"System.String"},{r.managedString(caption)});difficultyLabeledID=levelID;}(void)progress;
+ NSString*caption=[NSString stringWithFormat:@"%@  Lv.%@",PMDifficultyName(chart[@"level"]),PMDifficultyText(chart)];if(texts&&r.array_length(texts)){r.call(r.arrayAt(texts,0),"set_text",{"System.String"},{r.managedString(caption)});difficultyLabeledID=levelID;}(void)progress;
 }
 
 void difficultyIntro(Runtime&r,void*raw){
  if(!levelID.length)return;NSDictionary*chart=nil;for(NSDictionary*s in [PMContentStore.shared snapshot][@"songs"])if([s[@"id"]isEqualToString:levelID]){chart=s;break;}if(!chart)return;
- P level=raw;NSString*caption=[NSString stringWithFormat:@"%@ Lv.%@",PMDifficultyName(chart[@"level"]),PMDifficultyText(chart)];
+ P level=raw;NSString*caption=[NSString stringWithFormat:@"%@  Lv.%@",PMDifficultyName(chart[@"level"]),PMDifficultyText(chart)];
  P text=r.get<P>(level,"songsLevel");difficultyText(r,text,caption);
  P intro=r.get<P>(level,"levelInformationIntro"),texts=r.alive(intro)?r.children(intro,r.type("UnityEngine.UI","Text")):nullptr;
  NSString*transport=PMDifficultyRecordLevel(chart);for(uintptr_t i=0;texts&&i<r.array_length(texts);++i){P label=r.arrayAt(texts,int(i));NSString*old=r.string(r.call(label,"get_text"));

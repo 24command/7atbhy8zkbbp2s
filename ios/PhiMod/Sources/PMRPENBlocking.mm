@@ -55,7 +55,7 @@ struct MaterialTint {
             if (!r.alive(mat))
                 return;
             root = r.gchandle_new(mat, false);
-            for (auto key : {"_FillColor", "_EdgeColor", "_OutlineColor"}) {
+            for (auto key : {"_FillColor", "_EdgeColor", "_OutlineColor", "_TouchGlowColor", "_GlowColor", "_NoiseTint"}) {
                 if (!r.unbox<bool>(r.call(mat, "HasProperty", {"System.String"}, {r.string_new(key)})))
                     continue;
                 saved.push_back(
@@ -71,7 +71,7 @@ struct MaterialTint {
         applied = rgb;
     }
 };
-MaterialTint tints[3];
+MaterialTint tints[4];
 const std::vector<pmnoise::Marker> *markers = nullptr;
 
 // Older installs lack the importer hint. Map their source once per file revision and
@@ -92,7 +92,7 @@ bool mayHaveIntervals(NSString *folder, NSString *path, NSArray *__strong &stamp
         NSData *data = [NSData dataWithContentsOfFile:meta];
         id info = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
         id hint = [info isKindOfClass:NSDictionary.class] ? info[@"rpenNoiseGameplay"] : nil;
-        if ([hint isKindOfClass:NSNumber.class]) return [hint boolValue];
+        if ([hint isKindOfClass:NSNumber.class] && [hint boolValue]) return true;
     }
     NSDictionary *attrs = [files attributesOfItemAtPath:path error:nil];
     if (!attrs || attrs.fileSize > (64u << 20)) return false;
@@ -125,7 +125,12 @@ void sampleFrame(Runtime &r, P judge) {
     P preview = r.get<P>(judge, "previewElementUpdateControl");
     P viewCamera = preview ? r.get<P>(preview, "previewCam") : nullptr;
     if (!r.alive(viewCamera)) viewCamera = camera;
-    Rect rect = r.unbox<Rect>(r.call(viewCamera, "get_pixelRect"));
+    // A preview RenderTexture may have different pixel dimensions from the actual
+    // display. Use the same normalized viewport as PMNoiseUnityInput.
+    Rect rect = r.unbox<Rect>(r.call(viewCamera, "get_rect"));
+    P screenType=r.type("UnityEngine","Screen");
+    int sw=r.unbox<int>(r.stat(screenType,"get_width")),sh=r.unbox<int>(r.stat(screenType,"get_height"));
+    rect.x*=sw;rect.w*=sw;rect.y*=sh;rect.h*=sh;
     float cameraAspect = r.unbox<float>(r.call(viewCamera, "get_aspect"));
     if (!(rect.w > 0 && rect.h > 0 && cameraAspect > 0)) throw std::runtime_error("empty chart viewport");
     float width = rect.w * std::min(1.f, (16.f/9.f) / cameraAspect);
@@ -185,11 +190,11 @@ void install(Runtime &r, P level) {
     levelRoot = r.gchandle_new(level,false);
     if (!r.count(old)) {
         // Level.Start constructs HasBlocks, BlockRender and preview controls from the list AFTER
-        // SetInformation returns. Next uses an expired carrier. Markers use real stock controls.
+        // SetInformation returns. Next keeps an offscreen carrier active for the stock touch and audio path. Markers use real stock controls.
         P temp = r.object_new(r.klass("Chart"));
         uint32_t keep = r.gchandle_new(temp,false);
         try {
-            std::string json = source ? pmnoise::stockList(*source) : R"({"blockAreaList":[{"bottomLeftPercentage":{"x":-10,"y":-10},"topRightPercentage":{"x":-9,"y":-9},"appearTime":-4,"enableTime":-3,"disableTime":-2,"disappearTime":-1,"rotateEvents":[],"moveEvents":[],"scaleEvents":[]}]})";
+            std::string json = source ? pmnoise::stockList(*source) : R"({"blockAreaList":[{"bottomLeftPercentage":{"x":-10,"y":-10},"topRightPercentage":{"x":-9,"y":-9},"appearTime":-100,"enableTime":-100,"disableTime":1000000,"disappearTime":1000001,"rotateEvents":[],"moveEvents":[],"scaleEvents":[]}]})";
             r.stat(r.type("UnityEngine","JsonUtility"),"FromJsonOverwrite",{"System.String","System.Object"},{r.string_new(json.c_str()),temp});
             P list = r.get<P>(temp,"blockAreaList");
             if (r.count(list)!=(source ? int(source->size()) : 1)) throw std::runtime_error("RPEN carrier did not deserialize");
@@ -202,8 +207,8 @@ void install(Runtime &r, P level) {
     zones.resize(chart->layers.size()); geometry = std::move(chart); markers=source;
     PMDiagnosticsWrite("RPEN judgment geometry installed for stock CheckBlocks");
 }
-bool ownsMarkerTouches(Runtime &r, P judge) {
-    if (!markers || !judge) return false;
+bool ownsCarrierTouches(Runtime &r, P judge) {
+    if (!carrierList || !judge) return false;
     try { return judge == r.get<P>(target(r, levelRoot), "judgeControl"); }
     catch (const std::exception &e) {
         if (!warned) { PMDiagnosticsWrite(e.what()); warned = true; }
@@ -215,7 +220,7 @@ void markerFrame(Runtime &r, P progress) {
         return;
     try {
         P judge = r.get<P>(progress, "judgeControl");
-        if (!ownsMarkerTouches(r, judge))
+        if (!ownsCarrierTouches(r, judge))
             return;
         P preview = r.get<P>(judge, "previewElementUpdateControl");
         if (!r.alive(preview))
@@ -258,6 +263,8 @@ void markerFrame(Runtime &r, P progress) {
         for (int j = 0; j < 3; ++j)
             if (palette[j])
                 tints[j].update(r, r.get<P>(render, names[j]), *palette[j]);
+        if (palette[0])
+            tints[3].update(r, r.get<P>(render, "touchEffectMaterial"), *palette[0]);
     } catch (const std::exception &e) {
         if (!warned) {
             PMDiagnosticsWrite(e.what());
@@ -268,7 +275,7 @@ void markerFrame(Runtime &r, P progress) {
 void beginJudge() { sampled = false; }
 bool blocking(Runtime &r, P judge, float x, float y, P *out) {
     if (!geometry || !out) return false;
-    if (markers) *out = nullptr;
+    if (carrierList) *out = nullptr;
     try {
         if (judge != r.get<P>(target(r,levelRoot),"judgeControl")) return false;
         if (!sampled) sampleFrame(r,judge);

@@ -85,6 +85,16 @@ void updateHud(Runtime&r,int code,P line,NSDictionary*source,float now){
  P element=target(r,h.element),parent=target(r,h.parent);if(!r.alive(element)||!r.alive(parent))return;
  NSDictionary*d=source[@"pmDecor"];
  V3 scale{(float)trackValue(d[@"scaleXEvents"],now,1),(float)trackValue(d[@"scaleYEvents"],now,1),1};
+ // PhiraPro skin layouts size their own smaller HUD text. Keep native size for
+ // fixed, uniform enlargement only. Never flatten animated or mirrored axes.
+ if(scale.x>1 && scale.x==scale.y && [currentChart[@"pmHasNoiseSkin"] boolValue]){
+  NSArray *xs=d[@"scaleXEvents"], *ys=d[@"scaleYEvents"];
+  if(xs.count==1 && ys.count==1){
+   NSDictionary *x=xs.firstObject,*y=ys.firstObject;
+   if([x[@"startTime"] doubleValue]<=0 && [y[@"startTime"] doubleValue]<=0 &&
+      [x[@"start"] isEqual:x[@"end"]] && [y[@"start"] isEqual:y[@"end"]])scale.x=scale.y=1;
+  }
+ }
  V3 motion=r.unbox<V3>(r.call(r.call(line,"get_transform"),"get_position"));motion.z=0;
  motion=r.unbox<V3>(r.call(parent,"InverseTransformVector",{"UnityEngine.Vector3"},{&motion}));
  // Use the engine's pose, already including converted parent motion/rotation.

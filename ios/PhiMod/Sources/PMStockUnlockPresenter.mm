@@ -1,6 +1,7 @@
 #import "PMStockUnlockPresenter.h"
 #import "PMStockUnlockAssets.hpp"
 #import <QuartzCore/QuartzCore.h>
+#import <CoreText/CoreText.h>
 #include <memory>
 
 namespace {
@@ -120,6 +121,33 @@ UIColor *sampleColor(const Curves &curves,unsigned first,double time,CGFloat alp
     label(_infoBar,font,fields[@"illustrator"],CGRectMake(42.5,115,400,28),28);
     label(_nameBar,font,fields[@"title"],CGRectMake(40,20,450,60),56);
     label(_nameBar,font,fields[@"artist"],CGRectMake(40,87.5,450,30),29);
+    NSString *name=fields[@"difficulty"], *value=fields[@"level"];
+    CGFloat width=CGRectGetWidth(badge.bounds);
+    if (name.length && value.length) {
+        CTFontRef face=CTFontCreateWithGraphicsFont(font,72,nullptr,nullptr);
+        CTFontRef small=CTFontCreateCopyWithAttributes(face,28,nullptr,nullptr);
+        NSString *caption=[NSString stringWithFormat:@"%@ %@",name,value];
+        NSMutableAttributedString *line=[[NSMutableAttributedString alloc] initWithString:caption
+            attributes:@{(__bridge NSString *)kCTFontAttributeName:(__bridge id)face,
+                         (__bridge NSString *)kCTForegroundColorAttributeName:(__bridge id)UIColor.blackColor.CGColor}];
+        [line addAttribute:(__bridge NSString *)kCTFontAttributeName value:(__bridge id)small
+                     range:NSMakeRange(0,name.length+1)];
+        CFRelease(small);
+        CFRelease(face);
+        CTLineRef measured=CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)line);
+        CGFloat ascent=0,descent=0;
+        double advance=CTLineGetTypographicBounds(measured,&ascent,&descent,nullptr);
+        CFRelease(measured);
+        if (advance<=width) {
+            CATextLayer *row=[CATextLayer layer];
+            row.string=line;
+            row.alignmentMode=kCAAlignmentCenter;
+            row.frame=CGRectMake(0,(CGRectGetHeight(badge.bounds)-ascent-descent)/2,width,108);
+            row.contentsScale=UIScreen.mainScreen.scale;
+            [badge addSublayer:row];
+            return;
+        }
+    }
     label(badge,font,fields[@"level"],CGRectMake(0,15.25,195,100),72,true);
     label(badge,font,fields[@"difficulty"],CGRectMake(0,93,195,45),28,true);
 }

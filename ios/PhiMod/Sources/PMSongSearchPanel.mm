@@ -122,6 +122,12 @@ static void PMPanelAnimate(NSTimeInterval duration, void (^changes)(void), void 
     [self setNeedsLayout];
 }
 
+- (void)setSwitchBounds:(CGRect)bounds {
+    if (CGRectEqualToRect(_switchBounds,bounds)) return;
+    _switchBounds=bounds;
+    [self setNeedsLayout];
+}
+
 - (void)setSlant:(CGFloat)value {
     if (!isfinite(value) || value < 0 || value == _slant) return;
     _slant = value;
@@ -149,6 +155,13 @@ static void PMPanelAnimate(NSTimeInterval duration, void (^changes)(void), void 
     CGFloat left = safe.left + 8*u, right = w - safe.right - 10*u;
     CGFloat tile = 1.5*bar;
     x = MAX(left, MIN(x, right - tile));
+    if (!CGRectIsEmpty(_switchBounds)) {
+        CGRect avoid = CGRectInset(_switchBounds,-6*u,-4*u);
+        if (CGRectIntersectsRect(CGRectMake(x,y,tile,bar),avoid)) {
+            if (CGRectGetMaxX(avoid)+tile <= right) x=CGRectGetMaxX(avoid);
+            else y=CGRectGetMaxY(avoid);
+        }
+    }
     _tile.frame = CGRectMake(x, y, tile, bar);
     CGFloat edge = MIN(right, MAX(x + 220*u, w - safe.right - 310*u));
     CGFloat width = MIN(350*u, MAX(220*u, edge - x));

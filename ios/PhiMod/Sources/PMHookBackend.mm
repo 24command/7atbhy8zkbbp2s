@@ -308,7 +308,44 @@ void begin(P p){
  lastError="Gameplay hooks armed (device verification pending)";
  diagf("ProgressControl.Start armed baseline P=%.4f G=%.4f B=%.4f",baseline.perfect,baseline.good,baseline.bad);
 }
+// Keep navigation independent of the score guard and of retired Unity objects.
+struct SelectorReturn {
+ NSString *chapter=nil,*song=nil;
+ int level=0;
+ bool pending=false;
+} selectorReturn;
+
+void rememberSelector(Runtime&r,P selector){
+ selectorReturn={};
+ P chapter=r.get<P>(selector,"nowChapterInfo"),items=r.call(selector,"get_SongItems");
+ int index=r.get<int>(selector,"nowSong");
+ if(!chapter||!items||index<0||index>=r.count(items))return;
+ P item=r.at(items,index),song=item?r.get<P>(item,"songInfo"):nullptr;
+ if(!song)return;
+ NSString *code=r.string(r.get<P>(chapter,"chapterCode")),*idString=r.string(r.get<P>(song,"songsId"));
+ if(code.length&&idString.length)selectorReturn={ [code copy],[idString copy],r.get<int>(selector,"nowLevel"),false };
+}
+
+void restoreSelector(Runtime&r,P selector){
+ if(!selectorReturn.pending)return;
+ P chapter=r.get<P>(selector,"nowChapterInfo"),items=r.call(selector,"get_SongItems");
+ if(!chapter||!items||!r.count(items))return;
+ auto saved=selectorReturn;selectorReturn={};
+ if(![saved.chapter isEqualToString:r.string(r.get<P>(chapter,"chapterCode"))])return;
+ for(int i=0,n=r.count(items);i<n;++i){
+  P item=r.at(items,i),song=item?r.get<P>(item,"songInfo"):nullptr;
+  if(!song||![saved.song isEqualToString:r.string(r.get<P>(song,"songsId"))])continue;
+  r.put(selector,"nowSong",i);r.put(selector,"targetSong",i);
+  r.put(selector,"nowSongSelectorValue",float(i));r.put(selector,"lastFrameSongSelectorValue",float(i));
+  r.put(selector,"listMoveSpeed",0.f);r.put(selector,"isJumping",false);
+  if(saved.level>=0&&saved.level<=3)r.put(selector,"nowLevel",saved.level);
+  r.call(selector,"SetPosition");r.call(selector,"SetText");
+  break;
+ }
+}
+
 void onAwake(P self,P mi){
+ selectorReturn.pending=selectorReturn.song!=nil;
  pmchartoffset::clear();
  pmpauseoffset::clear(); // persist last sample without touching the retiring clock
  if(pmextrasong::track.phase!=pmextrasong::Phase::Armed)pmextrasong::reset(R());
@@ -771,6 +808,21 @@ template<h::Index I>void saveBool(P key,bool value,P mi){if(!pmsecretcourse::act
 template<h::Index I>void saveFloat(P key,float value,P mi){if(!pmsecretcourse::active()&&!guard.load())orig<void(*)(P,float,P)>(I)(key,value,mi);}
 template<h::Index I>void saveString(P key,P value,P mi){if(!pmsecretcourse::active()&&!guard.load())orig<void(*)(P,P,P)>(I)(key,value,mi);}
 void onSaveDate(P key,uint64_t value,P mi){if(!pmsecretcourse::active()&&!guard.load())orig<void(*)(P,uint64_t,P)>(h::SaveDate)(key,value,mi);}
+static NSString *saveNotice(){
+ const auto &o=frozenOptions;
+ NSMutableArray *names=[NSMutableArray array];
+ if(o.judge)[names addObject:@"自定义判定"];
+ if(o.autoplay)[names addObject:@"AutoPlay"];
+ if(o.clearNoise)[names addObject:@"Noise Clear"];
+ if(o.fullscreen)[names addObject:@"Full Screen"];
+ if(o.noComboScore)[names addObject:@"无连击分"];
+ if(o.unified)[names addObject:@"Unified"];
+ if(o.practiceMode)[names addObject:@"练习模式"];
+ if(std::fabs(o.playbackRate-1.f)>.0001f)[names addObject:@"变速"];
+ if(!names.count)[names addObject:broken?@"异常保护":@"本局"];
+ [names addObject:@"不保存成绩"];
+ return [names componentsJoinedByString:@" "];
+}
 void renderPracticeResult(P self){
  auto &r=R();P gi=r.mainGame(),info=r.get<P>(gi,"levelStartInfo"),result=r.get<P>(gi,"levelResultInfo");
  if(!info||!result)throw std::runtime_error("Result data missing after LevelOver");
@@ -832,6 +884,19 @@ P onResultStart(P self,P mi){
   if(!more)try{pmextrasong::finishedResult(R(),iterator);}catch(const std::exception&e){diagf("EXTRA chapter return: %s",e.what());pmextrasong::reset(R());}
   if(!guard.load())return more;
   if(!more){
+   // The native coroutine has finished populating the best-score label.
+   try{
+    auto&r=R();P owner=r.get<P>(iterator,"<>4__this");
+    if(r.alive(owner)){
+     P best=r.get<P>(owner,"best");
+     if(r.alive(best)){
+      bool yes=true;
+      r.call(r.call(best,"get_gameObject"),"SetActive",{"System.Boolean"},{&yes});
+      r.text(best,saveNotice().UTF8String);
+      r.call(best,"set_resizeTextForBestFit",{"System.Boolean"},{&yes});
+     }
+    }
+   }catch(const std::exception&e){diagf("Result save notice: %s",e.what());}
    resultPresented=true;inResult=false;
    try{if(attempt&&attempt->phase()==phimod::Phase::Result)attempt->finishResult();}
    catch(const std::exception&e){lastError=std::string("Result completion: ")+e.what();}
@@ -913,6 +978,7 @@ template<class F>bool contentBoundary(const char*stage,F&&work){
  return false;
 }
 void onChapterStart(P self,P mi){
+ selectorReturn={};
  const bool extraReturned=pmextrasong::track.phase==pmextrasong::Phase::Returning;
  if(pmextrasong::track.phase!=pmextrasong::Phase::Idle)pmextrasong::reset(R());
  bool chapterAutoRouted=false;
@@ -996,7 +1062,7 @@ P onSkinInstantiate(P original,P mi){P clone=orig<P(*)(P,P)>(h::skinInstantiate)
 template<h::Index I>void onSkinSound(P self,int index,P mi){if(ready&&!broken&&[NSThread isMainThread])try{if(pmfeatures::playSkinSound(R(),self,index))return;}catch(const std::exception&e){diagf("Skin hitsound: %s",e.what());}orig<void(*)(P,int,P)>(I)(self,index,mi);}
 bool onBlocking(P self,V2 point,P*out,P mi){
  if(applying())try{bool handled=false;bool value=pmmodes::blocking(R(),{point.x,point.y},out,handled);if(handled)return value;}catch(const std::exception&e){fault(e);}
- if(ready && !broken && pmrpen::ownsMarkerTouches(R(),self))return pmrpen::blocking(R(),self,point.x,point.y,out);
+ if(ready && !broken && pmrpen::ownsCarrierTouches(R(),self))return pmrpen::blocking(R(),self,point.x,point.y,out);
  if(orig<bool(*)(P,V2,P*,P)>(h::blocking)(self,point,out,mi))return true;
  return ready && !broken && pmrpen::blocking(R(),self,point.x,point.y,out);
 }
@@ -1015,6 +1081,7 @@ void onHoldMove(P self,P mi){
 }
 template<h::Index i>void onNoteMove(P self,P mi){pmfeatures::beforeNoteMove(R(),self,false);orig<VoidFn>(i)(self,mi);pmfeatures::noteMoved(R(),self,false);try{pmcontent::noteMoved(R(),self,false);pmcontent::finishNoteGeometry(R(),self,false);}catch(const std::exception&e){diagf("RPE note visual/skin failed: %s",e.what());}if(applying())try{pmmodes::moved(R(),self);}catch(const std::exception&e){fault(e);}}
 void onNormalStart(P self,P mi){
+ try{rememberSelector(R(),self);}catch(const std::exception&e){diagf("Remember selector: %s",e.what());}
  if(pmextrasong::track.phase!=pmextrasong::Phase::Idle)pmextrasong::reset(R());
  // OS scene::play owns a separate native transition, never this list entry.
  PMCancelSongInterruptionLaunch();
@@ -1105,6 +1172,10 @@ void onSelector(P self,P mi){
  bool difficultyTouch=false;contentBoundary("Difficulty touch",[&]{difficultyTouch=pmcontent::difficultyInput(R(),self);});
  bool access=false;if(!contentBoundary("Selector chapter access",[&]{access=pmunlock::selectorAccess(R(),self);})||!access){pmnativecoordinator::abortSelectorEntry(R());return;}
  contentBoundary("Selector content prepare",[&]{pmcontent::prepareSelectorItems(R(),self);pmcontent::selectorLoadingBegin(R(),self);});
+ if(selectorReturn.pending){
+  if(guard.load() && !pmsecretcourse::active())contentBoundary("Selector return",[&]{restoreSelector(R(),self);});
+  else selectorReturn={};
+ }
  if(!difficultyTouch)orig<VoidFn>(h::selector)(self,mi);
  contentBoundary("Difficulty transition display",[&]{pmcontent::difficultyTransitionLabel(R(),self);});
  contentBoundary("Selector shortcuts",[&]{pmscene::selectorFrame(R(),self);});
@@ -1115,7 +1186,9 @@ void onSelector(P self,P mi){
  contentBoundary("Chapter OS entry",[&]{pmnativecoordinator::selectorFrame(R(),self);});
  contentBoundary("Song search",[&]{pmscene::searchFrame(R(),self);searchGuard.presented=true;});
 }
-void onSelectorOff(P self,P mi){pmnativecoordinator::abortSelectorEntry(R());if(cancelIdleDoorLaunch(self,true))pmstory::cancelLaunch();try{pmcontent::difficultySelectorOff(R());pmcontent::selectorLoadingEnd(R(),false);pmscene::selectorOff(R());pmunlock::clear(R(),true);}catch(const std::exception&e){lastError=e.what();}orig<VoidFn>(h::selectorOff)(self,mi);}
+void onSelectorOff(P self,P mi){
+
+ pmnativecoordinator::abortSelectorEntry(R());if(cancelIdleDoorLaunch(self,true))pmstory::cancelLaunch();try{pmcontent::difficultySelectorOff(R());pmcontent::selectorLoadingEnd(R(),false);pmscene::selectorOff(R());pmunlock::clear(R(),true);}catch(const std::exception&e){lastError=e.what();}orig<VoidFn>(h::selectorOff)(self,mi);}
 void onSetting(P self,P mi){if(!pmscene::settingsPreviewSuspended(R(),self))orig<VoidFn>(h::setting)(self,mi);static std::string previous;try{pmunlock::clear(R());pmscene::settingsFrame(R(),self);previous.clear();}catch(const std::exception&e){lastError=e.what();if(previous!=lastError){previous=lastError;diagf("MOD settings update failed: %s",e.what());}}}
 void onSettingTab(P self,int index,P mi){try{if(pmscene::settingsTabRequest(R(),self,index))return;}catch(const std::exception&e){lastError=e.what();diagf("MOD tab routing failed target=%d: %s",index,e.what());return;}orig<void(*)(P,int,P)>(h::settingTab)(self,index,mi);}
 void onSettingBack(P self,P mi){try{pmscene::settingsLeave(R(),"back-button");}catch(const std::exception&e){lastError=e.what();}orig<VoidFn>(h::settingBack)(self,mi);}

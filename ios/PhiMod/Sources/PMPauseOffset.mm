@@ -3,6 +3,7 @@
 #include "PMPauseOffsetEdit.hpp"
 #include "PMPauseOffsetInput.hpp"
 #include "PMChartOffsetRuntime.hpp"
+#import "PMSettings.h"
 #import "PMDiagnostics.h"
 #include <array>
 
@@ -71,7 +72,7 @@ bool eligible() {
     auto &r=*row.r;
     if (r.get<bool>(pc,"isPlaying") || !hierarchy(row.get(Host)) || r.get<bool>(row.get(Pause),"onBack") || !row.allowed(pc)) return false;
     P info=r.get<P>(pc,"levelInformation");
-    return info && r.get<bool>(info,"canPause") && !r.get<bool>(info,"levelOver") && !r.get<bool>(pc,"levelBreak");
+    return info && PMSettingBool("showPauseOffset") && r.get<bool>(info,"canPause") && !r.get<bool>(info,"levelOver") && !r.get<bool>(pc,"levelBreak");
 }
 void coldInput() {
     auto &r=*row.r; P klass=r.type("UnityEngine.EventSystems","EventSystem");
