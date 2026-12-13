@@ -22,7 +22,7 @@ class ExtraDifficultyRouting(unittest.TestCase):
   self.assertIn('r.call(slider,"JumpToLevel"',page)
   self.assertIn('r.call(info,"UpdatePosition"',page)
   self.assertIn('PMDifficultyRecordLevel(chart)',page)
-  self.assertIn('@"%@ Lv.%@"',page)
+  self.assertIn('@"%@  Lv.%@"',page)
   label=page.split('void difficultyGameplayLabel(',1)[1]
   self.assertIn('"set_text"',label)
   for setter in ('set_localScale','set_position','set_color','set_material'):
