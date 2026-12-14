@@ -73,9 +73,11 @@ struct MaterialTint {
 };
 MaterialTint tints[4];
 const std::vector<pmnoise::Marker> *markers = nullptr;
+const std::vector<pmnoise::Area> *plainAreas = nullptr;
+std::vector<uint8_t> visible;
 
 // Older installs lack the importer hint. Map their source once per file revision and
-// only enter the JSON decoder for a possible nonempty interval. Escaped JSON keys
+// also recognize visual-only areas with empty intervals. Escaped JSON keys
 // take the conservative decoder path. False positives cannot activate the carrier.
 NSCache<NSString *, NSArray *> *legacyHints() {
     static NSCache<NSString *, NSArray *> *cache = [] {
@@ -104,6 +106,7 @@ bool mayHaveIntervals(NSString *folder, NSString *path, NSArray *__strong &stamp
     if (!data.length) return false;
     std::string_view bytes(static_cast<const char *>(data.bytes),data.length);
     bool maybe = bytes.find("\\u") != bytes.npos;
+    maybe |= bytes.find("\"bottomLeft\"") != bytes.npos;
     const std::string_view key = "\"activeIntervals\"";
     size_t pos = 0;
     while (!maybe && (pos = bytes.find(key,pos)) != bytes.npos) {
@@ -148,7 +151,7 @@ void sampleFrame(Runtime &r, P judge) {
 }
 }
 void clear(Runtime &r) {
-    markers=nullptr;
+    markers=nullptr; plainAreas=nullptr; visible.clear();
     for(auto &t:tints)t.reset(r);
     geometry.reset(); zones.clear(); sampled = warned = false;
     try {
@@ -176,17 +179,26 @@ void install(Runtime &r, P level) {
     if (!chart) { PMDiagnosticsWrite(error.localizedDescription.UTF8String); return; }
     const auto *source = chart->layers.empty() || chart->layers.back().markers.empty()
         ? nullptr : &chart->layers.back().markers;
-    bool active = source != nullptr;
+    // Skinless RPEN uses the same native block controls as texture markers.
+    // Leave skinned layers on Metal and never tint plain blocks from marker RGB.
+    const auto *plain = chart->layers.size()==1 && chart->layers.front().skin.empty() &&
+        !source && !chart->layers.front().areas.empty() ? &chart->layers.front().areas : nullptr;
+    bool active = source || plain;
     for (auto &layer : chart->layers) for (auto &area : layer.areas) active |= !area.intervals.empty();
     if (!active) {
         if (legacyStamp) [legacyHints() setObject:@[legacyStamp,@NO] forKey:path];
         return; // e.g. all 1108 Con::neC Next areas are visual-only
     }
+    if (plain && plain->size() > 1024) {
+        PMDiagnosticsWrite("RPEN native block budget exceeded; keeping judgment only");
+        plain = nullptr;
+    }
     if (chart->needsProjection) { PMDiagnosticsWrite("RPEN blocking skipped: spatial camera projection unavailable"); return; }
     P start = r.get<P>(r.mainGame(),"levelStartInfo");
     mirror = start && r.get<bool>(start,"<mirror>k__BackingField");
     P native = r.get<P>(level,"chart"), old = r.get<P>(native,"blockAreaList");
-    if (source && r.count(old)) throw std::runtime_error("Cannot replace existing native blocks with markers");
+    if (r.count(old)) plain = nullptr;
+    if (source && r.count(old)) throw std::runtime_error("Cannot replace existing native blocks with custom regions");
     levelRoot = r.gchandle_new(level,false);
     if (!r.count(old)) {
         // Level.Start constructs HasBlocks, BlockRender and preview controls from the list AFTER
@@ -194,17 +206,18 @@ void install(Runtime &r, P level) {
         P temp = r.object_new(r.klass("Chart"));
         uint32_t keep = r.gchandle_new(temp,false);
         try {
-            std::string json = source ? pmnoise::stockList(*source) : R"({"blockAreaList":[{"bottomLeftPercentage":{"x":-10,"y":-10},"topRightPercentage":{"x":-9,"y":-9},"appearTime":-100,"enableTime":-100,"disableTime":1000000,"disappearTime":1000001,"rotateEvents":[],"moveEvents":[],"scaleEvents":[]}]})";
+            std::string json = source ? pmnoise::stockList(*source) : plain ? pmnoise::stockList(*plain) : R"({"blockAreaList":[{"bottomLeftPercentage":{"x":-10,"y":-10},"topRightPercentage":{"x":-9,"y":-9},"appearTime":-100,"enableTime":-100,"disableTime":1000000,"disappearTime":1000001,"rotateEvents":[],"moveEvents":[],"scaleEvents":[]}]})";
             r.stat(r.type("UnityEngine","JsonUtility"),"FromJsonOverwrite",{"System.String","System.Object"},{r.string_new(json.c_str()),temp});
             P list = r.get<P>(temp,"blockAreaList");
-            if (r.count(list)!=(source ? int(source->size()) : 1)) throw std::runtime_error("RPEN carrier did not deserialize");
+            if (r.count(list)!=(source ? int(source->size()) : plain ? int(plain->size()) : 1)) throw std::runtime_error("RPEN carrier did not deserialize");
             previousList = old ? r.gchandle_new(old,false) : 0;
             carrierList = r.gchandle_new(list,false);
             r.put(native,"blockAreaList",list);
         } catch (...) { r.gchandle_free(keep); clear(r); throw; }
         r.gchandle_free(keep);
     }
-    zones.resize(chart->layers.size()); geometry = std::move(chart); markers=source;
+    zones.resize(chart->layers.size()); geometry = std::move(chart); markers=source; plainAreas=plain;
+    if (plain) visible.assign(plain->size(),0);
     PMDiagnosticsWrite("RPEN judgment geometry installed for stock CheckBlocks");
 }
 bool ownsCarrierTouches(Runtime &r, P judge) {
@@ -216,7 +229,7 @@ bool ownsCarrierTouches(Runtime &r, P judge) {
     }
 }
 void markerFrame(Runtime &r, P progress) {
-    if (!markers || !progress)
+    if ((!markers && !plainAreas) || !progress)
         return;
     try {
         P judge = r.get<P>(progress, "judgeControl");
@@ -226,19 +239,22 @@ void markerFrame(Runtime &r, P progress) {
         if (!r.alive(preview))
             return;
         P list = r.get<P>(preview, "previewBlocks");
-        if (!list || size_t(r.count(list)) != markers->size())
+        size_t count = markers ? markers->size() : plainAreas->size();
+        if (!list || size_t(r.count(list)) != count)
             return;
         float width = r.get<float>(preview, "screenWidth"), height = r.get<float>(preview, "screenHeight");
         if (!(width > 0 && height > 0))
             return;
         float now = r.get<float>(progress, "nowTime");
         std::optional<std::array<uint8_t, 3>> palette[3];
-        for (size_t i = 0; i < markers->size(); ++i) {
+        for (size_t i = 0; i < count; ++i) {
+            auto b = markers ? pmnoise::stockMarker((*markers)[i], now, width / height, mirror)
+                             : pmnoise::stockArea((*plainAreas)[i], now, width / height, mirror);
+            if (plainAreas && !b.zone && !visible[i]) continue;
             P block = r.at(list, int(i));
             if (!r.alive(block))
                 continue;
             P info = r.get<P>(block, "blockInfo");
-            auto b = pmnoise::stockMarker((*markers)[i], now, width / height, mirror);
             const char *keys[] = {"appearTime", "enableTime", "disableTime", "disappearTime"};
             for (int j = 0; j < 4; ++j)
                 r.put(info, keys[j], b.times[j]);
@@ -246,16 +262,19 @@ void markerFrame(Runtime &r, P progress) {
             r.put(info, "topRightPercentage", b.high);
             r.call(block, "UpdateBlocksTransform");
             r.call(block, "UpdateBlockActivation");
+            if (plainAreas) visible[i] = b.zone.has_value();
             if (!b.zone)
                 continue;
             Vec3 angles{0, 0, b.degrees};
             r.call(r.call(block, "get_transform"), "set_localEulerAngles", {"UnityEngine.Vector3"},
                    {&angles});
+            if (plainAreas) continue;
             // Stock materials are shared by phase. Last z-order wins within each phase.
             palette[b.zone->state == pmnoise::Active ? 0 : 1] = b.zone->tint;
             if (b.zone->state == pmnoise::Ready)
                 palette[2] = b.zone->tint;
         }
+        if (plainAreas) return;
         P render = r.get<P>(preview, "<BlockRender>k__BackingField");
         if (!r.alive(render))
             return;
@@ -285,6 +304,14 @@ bool blocking(Runtime &r, P judge, float x, float y, P *out) {
             P preview = r.get<P>(judge,"previewElementUpdateControl");
             P list = preview ? r.get<P>(preview,"previewBlocks") : nullptr;
             int index=0;
+            if (plainAreas) {
+                for (const auto &z : layer) if (z.state == pmnoise::Active && pmnoise::blocks({z},*point,aspect)) {
+                    auto it = std::lower_bound(plainAreas->begin(), plainAreas->end(), z.areaIndex,
+                        [](const auto &a, size_t id){ return a.index < id; });
+                    if (it != plainAreas->end()) index = int(it - plainAreas->begin());
+                    break;
+                }
+            }
             if(markers && !layer.empty() && layer.front().marker) {
                 for(const auto &z:layer)if(z.state==pmnoise::Active && pmnoise::blocks({z},*point,aspect)) {
                     auto it=std::find_if(markers->begin(),markers->end(),[&](const auto &m){return m.index==z.areaIndex;});

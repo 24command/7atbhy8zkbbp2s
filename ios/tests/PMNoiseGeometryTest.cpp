@@ -259,6 +259,19 @@ int stockFixture() {
     return 0;
 }
 void markerTests() {
+    Area area{};
+    area.half = {150, 100};
+    area.appear = 0;
+    area.disappear = 8;
+    area.intervals = {{1, 2, 0}, {2, 3, 0}, {5, 6, .25}};
+    auto late = stockArea(area, 4.9, 1.5f, false);
+    check(late.zone && late.zone->state == Ready && late.times[1] == 5, "plain ready window");
+    auto early = stockArea(area, 2, 1.5f, false);
+    check(early.zone && early.times[1] == 2 && early.times[2] == 3, "plain interval after seek");
+    check(!stockArea(area, 8, 1.5f, false).zone, "plain disappear");
+    area.intervals.clear();
+    auto disabled = stockArea(area, 2, 1.5f, false);
+    check(disabled.zone && disabled.zone->state == Disabled, "visible inactive plain area");
     check(markerKind("guide/ISSUBTRACT0.PNG") == 0 && markerKind("guide\\isSubtract1.png") == 1,
           "marker basenames");
     check(markerKind("isSubtract1.png.backup") == -1 && markerKind("myisSubtract0.png") == -1,
